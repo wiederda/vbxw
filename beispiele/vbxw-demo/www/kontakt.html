@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW Demo – Kontakt</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<!-- vbx:include partials/header.html -->
+
+<main>
+    <p class="eyebrow">Formulare und Validierung</p>
+    <h1>Kontakt</h1>
+    <p>
+        Das Formular wird von normalem HTML dargestellt. VBX prüft die
+        Eingaben, zeigt Fehlermeldungen an und speichert den Namen in der
+        Session.
+    </p>
+
+    <vbx>
+Dim fehlerName = ""
+Dim fehlerMail = ""
+Dim fehlerText = ""
+
+If web.Method() = "POST" Then
+    fehlerName = web.Validate("name", "required,minlen=2", "Name")
+    fehlerMail = web.Validate("email", "required,email", "E-Mail")
+    fehlerText = web.Validate("text", "required,minlen=10", "Nachricht")
+
+    If fehlerName = "" And fehlerMail = "" And fehlerText = "" Then
+        web.SessionSet("kontakt_name", web.Form("name"))
+        web.Redirect("/danke.html", 303)
+    End If
+End If
+    </vbx>
+
+    <vbx>
+If fehlerName <> "" Then
+    web.Write("<p class=""fehler"">" & web.Html(fehlerName) & "</p>")
+End If
+If fehlerMail <> "" Then
+    web.Write("<p class=""fehler"">" & web.Html(fehlerMail) & "</p>")
+End If
+If fehlerText <> "" Then
+    web.Write("<p class=""fehler"">" & web.Html(fehlerText) & "</p>")
+End If
+    </vbx>
+
+    <form class="karte" method="post" action="/kontakt.html">
+        <vbx>web.Write(web.CSRFField())</vbx>
+        <div class="feld">
+            <label for="name">Name</label>
+            <vbx>web.Write(web.TextBox("name"))</vbx>
+        </div>
+        <div class="feld">
+            <label for="email">E-Mail</label>
+            <vbx>web.Write(web.Input("email", "email"))</vbx>
+        </div>
+        <div class="feld">
+            <label for="text">Nachricht</label>
+            <vbx>web.Write(web.TextArea("text"))</vbx>
+        </div>
+        <button type="submit">Nachricht senden</button>
+    </form>
+</main>
+
+<!-- vbx:include partials/footer.html -->
+</body>
+</html>

@@ -1,0 +1,64 @@
+package vbxwapp
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+
+	"vbxw"
+	"vbxw/configfile"
+	"vbxw/fastcgi"
+)
+
+// FastCGIListener öffnet den in der Konfiguration festgelegten
+// FastCGI-Endpunkt. "inherit" übernimmt einen von stdin übergebenen Listener.
+func FastCGIListener(cfg *configfile.File) (net.Listener, error) {
+	switch strings.ToLower(strings.TrimSpace(cfg.FastCGI.Network)) {
+	case "inherit":
+		return fastcgi.Inherited(os.Stdin)
+	case "unix", "tcp":
+		return fastcgi.Listen(fastcgi.ListenConfig{
+			Network:    cfg.FastCGI.Network,
+			Address:    cfg.FastCGI.Address,
+			SocketMode: cfg.FastCGISocketPerm(),
+		})
+	default:
+		return nil, fmt.Errorf("fastcgi.network %q ist ungültig (erwartet: unix, tcp oder inherit)", cfg.FastCGI.Network)
+	}
+}
+
+// FastCGIHandler umschließt die gemeinsame Seitenverarbeitung mit denselben
+// Schutz- und Protokollierungs-Middlewares wie der Standalone-Betrieb.
+func FastCGIHandler(site http.Handler, logger *slog.Logger) http.Handler {
+	return vbxw.Chain(site, vbxw.Recover(logger), vbxw.LogRequests(logger))
+}
+
+// RunFastCGI startet den gemeinsamen VBXW-Core als FastCGI-Responder und
+// beendet ihn geordnet, sobald ctx endet.
+func RunFastCGI(ctx context.Context, cfg *configfile.File, logger *slog.Logger) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	site, err := NewSite(cfg, logger)
+	if err != nil {
+		return err
+	}
+	listener, err := FastCGIListener(cfg)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	handler := FastCGIHandler(http.HandlerFunc(site.ServeHTTP), logger)
+	logger.Info("FastCGI gestartet",
+		"network", listener.Addr().Network(),
+		"address", listener.Addr().String())
+	if err := fastcgi.Serve(ctx, listener, handler, cfg.ShutdownTimeout()); err != nil {
+		return fmt.Errorf("FastCGI: %w", err)
+	}
+	logger.Info("FastCGI beendet")
+	return nil
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW-Formularbeispiel</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <nav>
+        <a href="/">Start</a>
+        <a href="/formular.html">Formular</a>
+        <a href="/session.html">Session</a>
+    </nav>
+    <main>
+        <h1>Formular und Validierung</h1>
+        <vbx>
+Dim nameFehler = ""
+Dim emailFehler = ""
+Dim erfolgreich = False
+
+If web.Method() = "POST" Then
+    nameFehler = web.Validate("name", "required,minlen=2", "Name")
+    emailFehler = web.Validate("email", "required,email", "E-Mail")
+    If nameFehler = "" And emailFehler = "" Then
+        web.SessionSet("test_name", web.Form("name"))
+        erfolgreich = True
+    End If
+End If
+        </vbx>
+
+        <vbx>
+If nameFehler <> "" Then
+    web.Write("<p class=""error"">" & web.Html(nameFehler) & "</p>")
+End If
+If emailFehler <> "" Then
+    web.Write("<p class=""error"">" & web.Html(emailFehler) & "</p>")
+End If
+If erfolgreich Then
+    web.Write("<p class=""success"">Gespeichert für diese Session: " & web.Html(web.SessionGet("test_name")) & "</p>")
+End If
+        </vbx>
+
+        <form method="post" action="/formular.html">
+            <vbx>web.Write(web.CSRFField())</vbx>
+            <label for="name">Name</label>
+            <vbx>web.Write(web.TextBox("name"))</vbx>
+            <label for="email">E-Mail</label>
+            <vbx>web.Write(web.Input("email", "email"))</vbx>
+            <button type="submit">Prüfen und speichern</button>
+        </form>
+    </main>
+</body>
+</html>

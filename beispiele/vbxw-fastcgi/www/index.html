@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW über FastCGI</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+    <p class="eyebrow">VBXW · FastCGI · Apache / nginx</p>
+    <h1>HTML-Seite mit VBX</h1>
+
+    <vbx>
+Dim name = web.Query("name", "Welt")
+    </vbx>
+
+    <p>Hallo, <vbx>web.Write(web.Html(name))</vbx>!</p>
+    <p>
+        Diese Seite hat der vorgeschaltete Webserver an <code>vbxw-fcgi</code>
+        weitergegeben. VBXW führt die <code>&lt;vbx&gt;</code>-Blöcke aus; das
+        übrige HTML bleibt unverändert. Das Stylesheet liefert der Webserver
+        direkt aus.
+    </p>
+
+    <form method="get" action="/index.html">
+        <label for="name">Name</label>
+        <vbx>web.Write(web.TextBox("name", name))</vbx>
+        <button type="submit">Absenden</button>
+    </form>
+
+    <p>
+        <a href="/formular.html">POST-Formular mit CSRF</a>
+        ·
+        <a href="/ohne-vbx.html">HTML ohne VBX</a>
+    </p>
+</main>
+</body>
+</html>

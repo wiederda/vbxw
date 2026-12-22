@@ -1,0 +1,17 @@
+.git
+.gitignore
+_old
+_neu
+build
+beispiele
+tls
+data
+deploy
+logs
+secrets
+www
+*.md
+Dockerfile
+compose.yaml
+.vscode
+.idea

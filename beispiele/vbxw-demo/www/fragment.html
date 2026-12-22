@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW Demo – Teilaktualisierung</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<!-- vbx:include partials/header.html -->
+
+<main>
+    <p class="eyebrow">Fragmente und AJAX</p>
+    <h1>Teilaktualisierung</h1>
+    <p>
+        Der markierte Bereich wird per JavaScript neu geladen, ohne die
+        übrige Seite zu ersetzen. Die Anfrage verwendet
+        <code>?vbx-fragment=zeit</code>; VBXW liefert nur diesen Bereich.
+    </p>
+
+    <section class="karte">
+        <h2>Aktuelle Serverzeit</h2>
+        <div id="zeit">
+<!-- vbx:fragment zeit -->
+            <p class="gross"><vbx>
+#use date
+web.Write(date.Now("HH:mm:ss"))
+            </vbx></p>
+<!-- /vbx:fragment -->
+        </div>
+    </section>
+
+    <p><button type="button" id="aktualisieren">Zeit aktualisieren</button></p>
+
+    <script>
+        document.getElementById("aktualisieren").addEventListener("click", async () => {
+            const antwort = await fetch("/fragment.html?vbx-fragment=zeit", {
+                headers: { "X-VBX-Ajax": "1" },
+            });
+            if (antwort.ok) {
+                document.getElementById("zeit").innerHTML = await antwort.text();
+            }
+        });
+    </script>
+</main>
+
+<!-- vbx:include partials/footer.html -->
+</body>
+</html>

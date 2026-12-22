@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW-Testskripte</title>
+    <link rel="stylesheet" href="/style.css">
+    <vbx>
+#use date
+Dim name = web.Query("name", "Welt")
+    </vbx>
+</head>
+<body>
+    <nav>
+        <a href="/">Start</a>
+        <a href="/formular.html">Formular</a>
+        <a href="/session.html">Session</a>
+    </nav>
+    <main>
+        <h1>Hallo <vbx>web.Write(web.Html(name))</vbx></h1>
+        <p class="value">Methode: <vbx>web.Write(web.Html(web.Method()))</vbx><br>
+            Pfad: <vbx>web.Write(web.Html(web.Path()))</vbx><br>
+            Serverzeit: <vbx>web.Write(date.Now("HH:mm:ss"))</vbx></p>
+        <form method="get" action="/">
+            <label for="name">Anzeigename</label>
+            <vbx>web.Write(web.TextBox("name", name))</vbx>
+            <button type="submit">Anzeigen</button>
+        </form>
+        <p>Der Wert <code>&lt;b&gt;Ada&lt;/b&gt;</code> bleibt durch
+            <code>web.Html</code> Text und wird nicht als HTML interpretiert.</p>
+        <p><a href="/?name=%3Cb%3EAda%3C%2Fb%3E">Escaping-Beispiel öffnen</a></p>
+    </main>
+</body>
+</html>

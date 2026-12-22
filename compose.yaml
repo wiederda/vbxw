@@ -1,0 +1,89 @@
+# Zentrale Konfiguration für den Docker-Betrieb von VBXW.
+# Alle Einstellungen stehen hier; eine config.json wird im Container nicht
+# verwendet. Die Anwendung liest ausschließlich die VBXW_*-Umgebungsvariablen.
+#
+# Interne Ports 80/443 wie im nativen Betrieb. Der Container läuft als
+# unprivilegierter Benutzer; der Sysctl unten erlaubt das Binden dieser Ports.
+# Host-Ports (links) sind davon unabhängig; weitere externe Ports nur dort ändern.
+
+services:
+  vbxw:
+    build:
+      context: .
+      args:
+        VERSION: "dev"
+    image: vbxw:latest
+    container_name: vbxw
+    restart: unless-stopped
+
+    ports:
+      # Host 9080 -> Container 80 (HTTP)
+      # Bei direktem TLS ohne gewünschten Klartextzugriff diese Freigabe
+      # entfernen; der interne HTTP-Port bleibt für den Healthcheck aktiv.
+      - "9080:80"
+      # Host 9443 -> Container 443 (HTTPS, nur bei aktiviertem TLS)
+      - "9443:443"
+
+    # Erlaubt dem unprivilegierten Benutzer das Binden von Ports unter 1024
+    # (hier 80/443). Der Wert gilt nur im Netzwerk-Namespace des Containers.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+
+    environment:
+      # Bind-Adresse im Container; 127.0.0.1 wäre von außen nicht erreichbar.
+      VBXW_BIND: "0.0.0.0"
+      VBXW_HTTP_PORT: "80"
+      VBXW_HTTPS_PORT: "443"
+      VBXW_WEBROOT: "/var/www/vbxw"
+      # Für direktes TLS auf "true" setzen und Zertifikat/Schlüssel ablegen.
+      # Bei TLS-Terminierung durch einen Reverse Proxy bleibt der Wert "false";
+      # der HTTP-Listener ist dann der einzige Listener.
+      VBXW_TLS_ENABLED: "false"
+      VBXW_TLS_CERT: "/run/secrets/vbxw_cert"
+      VBXW_TLS_KEY: "/run/secrets/vbxw_key"
+      VBXW_LOG_LEVEL: "info"
+      VBXW_LOG_TARGET: "stdout"
+
+    volumes:
+      # Webinhalte; read-only, damit VBX-Code das Webroot nicht verändert.
+      - ./www:/var/www/vbxw:ro
+      # Persistente Anwendungsdaten und relative Schreibzugriffe.
+      - ./data:/var/lib/vbxw
+      # TLS-Dateien read-only. Verzeichnis kann leer bleiben, solange TLS
+      # deaktiviert ist. Alternativ Compose-Secrets unter "secrets:" verwenden
+      # und hier eine Secret-Einbindung eintragen.
+      - ./tls:/run/secrets:ro
+
+    # Größer als shutdown.timeout der Anwendung, damit SIGTERM geordnet
+    # abgearbeitet werden kann. Docker sendet SIGTERM an PID 1 (vbxw).
+    stop_grace_period: 35s
+
+    # Das Image benötigt keine Schreibzugriffe außerhalb der Volumes.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    healthcheck:
+      # Ruft einen echten HTTP-Endpunkt auf. Der HTTP-Listener ist auch bei
+      # aktiviertem TLS verfügbar. Port an VBXW_HTTP_PORT anpassen.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M

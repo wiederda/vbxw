@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW über FastCGI – Formular</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+    <p class="eyebrow">VBXW · FastCGI</p>
+    <h1>POST-Formular mit CSRF</h1>
+
+    <vbx>
+Dim nameFehler = ""
+Dim gespeichert = ""
+If web.Method() = "POST" Then
+    nameFehler = web.Validate("name", "required,minlen=2", "Name")
+    If nameFehler = "" Then
+        web.SessionSet("fcgi_name", web.Form("name"))
+        gespeichert = web.Form("name")
+    End If
+End If
+    </vbx>
+
+    <vbx>
+If nameFehler <> "" Then
+    web.Write("<p class=""error"">" & web.Html(nameFehler) & "</p>")
+End If
+If gespeichert <> "" Then
+    web.Write("<p class=""success"">Gespeichert für diese Session: " & web.Html(gespeichert) & "</p>")
+End If
+    </vbx>
+
+    <form method="post" action="/formular.html">
+        <vbx>web.Write(web.CSRFField())</vbx>
+        <label for="name">Name</label>
+        <vbx>web.Write(web.TextBox("name"))</vbx>
+        <button type="submit">Speichern</button>
+    </form>
+
+    <p><a href="/index.html">Zurück zur Startseite</a></p>
+</main>
+</body>
+</html>

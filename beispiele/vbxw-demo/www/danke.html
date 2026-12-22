@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW Demo – Danke</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<!-- vbx:include partials/header.html -->
+
+<main>
+    <p class="eyebrow">Bestätigung</p>
+    <h1>Danke!</h1>
+
+    <vbx>
+Dim name = web.SessionGet("kontakt_name", "")
+If name <> "" Then
+    web.Write("<p>Ihre Nachricht von <strong>" & web.Html(name) & "</strong> wurde angenommen.</p>")
+Else
+    web.Write("<p>Es wurde noch keine Nachricht gesendet.</p>")
+End If
+    </vbx>
+
+    <p><a class="button" href="/kontakt.html">Weitere Nachricht senden</a></p>
+</main>
+
+<!-- vbx:include partials/footer.html -->
+</body>
+</html>

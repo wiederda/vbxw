@@ -1,0 +1,70 @@
+# VBXW als FastCGI-Responder hinter nginx im Container.
+#
+# Start aus dem Verzeichnis beispiele/vbxw-fastcgi/docker:
+#   docker compose -f compose.nginx.yaml up --build
+#
+# Danach: http://127.0.0.1:9080/
+#
+# vbxw-fcgi und nginx teilen sich das benannte Volume fastcgi-socket unter
+# /run/vbxw. Beide laufen als UID/GID 10001:10001; der Socket hat die Rechte
+# 0660. Der FastCGI-Port wird nicht veröffentlicht.
+
+services:
+  vbxw-fcgi:
+    build:
+      context: ../../..
+      dockerfile: Dockerfile
+    image: vbxw:latest
+    command: ["/usr/local/bin/vbxw-fcgi"]
+    environment:
+      VBXW_CONTAINER: "1"
+      VBXW_WEBROOT: "/var/www/vbxw"
+      VBXW_FASTCGI_NETWORK: "unix"
+      VBXW_FASTCGI_ADDRESS: "/run/vbxw/fastcgi.sock"
+      VBXW_FASTCGI_SOCKET_MODE: "0660"
+      VBXW_LOG_LEVEL: "info"
+      VBXW_LOG_TARGET: "stdout"
+    volumes:
+      - ../www:/var/www/vbxw:ro
+      - fastcgi-socket:/run/vbxw
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 35s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/vbxw/fastcgi.sock"]
+      interval: 2s
+      timeout: 1s
+      retries: 15
+      start_period: 1s
+
+  nginx:
+    image: nginx:1.28-alpine
+    depends_on:
+      vbxw-fcgi:
+        condition: service_healthy
+    # Unprivilegierter Benutzer, passend zu Socket-Eigentümer und -gruppe.
+    user: "10001:10001"
+    ports:
+      - "9080:8080"
+    volumes:
+      - ../www:/var/www/vbxw:ro
+      - fastcgi-socket:/run/vbxw:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  fastcgi-socket:

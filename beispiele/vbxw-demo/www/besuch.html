@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW Demo – Besuchszähler</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<!-- vbx:include partials/header.html -->
+
+<main>
+    <p class="eyebrow">Sessions</p>
+    <h1>Besuchszähler</h1>
+
+    <vbx>
+#use math
+Dim besuche = math.Val(web.SessionGet("besuche", "0")) + 1
+web.SessionSet("besuche", besuche)
+    </vbx>
+
+    <section class="karte">
+        <p class="gross">
+            Dies ist Ihr <strong><vbx>web.Write(besuche)</vbx>. Besuch</strong>
+            in dieser Session.
+        </p>
+        <p>
+            Die Zahl liegt im Arbeitsspeicher des Servers. Ein neuer Browser
+            oder ein gelöschtes Cookie startet wieder bei 1.
+        </p>
+        <p><a class="button" href="/besuch.html">Seite neu laden</a></p>
+    </section>
+</main>
+
+<!-- vbx:include partials/footer.html -->
+</body>
+</html>

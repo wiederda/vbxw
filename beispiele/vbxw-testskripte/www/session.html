@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW-Sessionbeispiel</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <nav>
+        <a href="/">Start</a>
+        <a href="/formular.html">Formular</a>
+        <a href="/session.html">Session</a>
+    </nav>
+    <main>
+        <h1>Session-Zähler</h1>
+        <vbx>
+Dim besuche = ToInt(web.SessionGet("besuche", "0")) + 1
+web.SessionSet("besuche", besuche)
+        </vbx>
+        <p>Diese Seite wurde in dieser Session <strong><vbx>web.Write(besuche)</vbx></strong> Mal geöffnet.</p>
+        <p><a href="/session.html">Zähler erhöhen</a></p>
+    </main>
+</body>
+</html>

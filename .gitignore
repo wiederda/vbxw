@@ -1,0 +1,13 @@
+/build/
+/secrets/
+/tls/
+/data/
+logs/
+*.log
+*.json
+!/beispiele/vbxw-demo/config.json
+!/beispiele/vbxw-testskripte/config.json
+!/beispiele/vbxw-fastcgi/*.json
+*.sock
+*.db
+*.old

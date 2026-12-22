@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VBXW Demo – Start</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<!-- vbx:include partials/header.html -->
+
+<main>
+    <vbx>
+#use date
+Dim name = web.Query("name", "Welt")
+    </vbx>
+
+    <section class="hero">
+        <p class="eyebrow">VBXW · HTML mit eingebettetem VBX</p>
+        <h1>Hallo, <vbx>web.Write(web.Html(name))</vbx>!</h1>
+        <p class="lead">
+            Diese Seite besteht aus normalem HTML. Die eingebetteten
+            <code>&lt;vbx&gt;</code>-Blöcke werden auf dem Server ausgeführt.
+            Der Browser erhält ausschließlich das fertige HTML.
+        </p>
+    </section>
+
+    <section class="karte">
+        <h2>Begrüßung anpassen</h2>
+        <p>Der Name kommt aus dem Query-String <code>?name=…</code>.</p>
+        <form method="get" action="/">
+            <label for="name">Ihr Name</label>
+            <vbx>web.Write(web.TextBox("name", name))</vbx>
+            <button type="submit">Begrüßen</button>
+        </form>
+    </section>
+
+    <section class="raster">
+        <article class="karte">
+            <h2>Serverzeit</h2>
+            <p class="gross"><vbx>web.Write(date.Now("HH:mm:ss"))</vbx></p>
+            <p>Die Uhrzeit wird bei jeder Anfrage neu ermittelt.</p>
+        </article>
+        <article class="karte">
+            <h2>Seiten ohne Neustart</h2>
+            <p>
+                Änderungen an einer Seite oder einem eingebundenen Partial
+                werden beim nächsten Zugriff übernommen.
+            </p>
+        </article>
+    </section>
+</main>
+
+<!-- vbx:include partials/footer.html -->
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "server": {
+    "root": "./www",
+    "address": "127.0.0.1",
+    "port": 9080,
+    "tls": {
+      "enabled": false,
+      "cert": "",
+      "key": ""
+    }
+  },
+  "session": {
+    "timeout": "30m"
+  },
+  "request": {
+    "max_body": 1048576,
+    "csrf": true
+  },
+  "shutdown": {
+    "timeout": "10s"
+  },
+  "logging": {
+    "level": "info"
+  }
+}
