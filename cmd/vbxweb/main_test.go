@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"vbx-core/compiler"
 	"vbx-core/parser"
@@ -59,7 +60,7 @@ func testApp(t *testing.T, src string) *app {
 	if !machine.HasProc("OnRequest") {
 		t.Fatal("OnRequest fehlt")
 	}
-	return &app{vm: machine, handler: "OnRequest", maxBody: 1 << 20, logger: log.New(io.Discard, "", 0)}
+	return &app{vm: machine, handler: "OnRequest", maxBody: 1 << 20, sem: make(chan struct{}, defaultMaxConcurrent), logger: log.New(io.Discard, "", 0)}
 }
 
 // serve startet einen Testserver für die app.
@@ -380,6 +381,110 @@ End Sub
 	for msg := range errs {
 		t.Error(msg)
 	}
+}
+
+// TestWebSlowNetDoesNotBlockOtherRequests prüft, dass ein langsamer
+// net-Aufruf in einer Anfrage andere Anfragen des vbxweb-Servers nicht
+// blockiert.
+func TestWebSlowNetDoesNotBlockOtherRequests(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	releaseSlow := func() { once.Do(func() { close(release) }) }
+	defer releaseSlow()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/langsam" {
+			close(started)
+			<-release
+			_, _ = io.WriteString(w, "langsam")
+			return
+		}
+		_, _ = io.WriteString(w, "schnell")
+	}))
+	defer upstream.Close()
+
+	a := testApp(t, `
+#use web
+#use net
+Sub OnRequest()
+    Dim antwort = net.Get("`+upstream.URL+`/" & web.Query("tag"))
+    web.Write(web.Query("tag") & ":" & antwort)
+End Sub
+`)
+	srv := serve(t, a)
+
+	var (
+		slowStatus int
+		slowBody   string
+		slowErr    error
+	)
+	slowDone := make(chan struct{})
+	go func() {
+		defer close(slowDone)
+		slowStatus, slowBody, slowErr = fetch(srv, "/?tag=langsam")
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		releaseSlow()
+		t.Fatal("langsamer net-Aufruf wurde nicht gestartet")
+	}
+
+	fastDone := make(chan struct {
+		status int
+		body   string
+		err    error
+	}, 1)
+	go func() {
+		status, body, err := fetch(srv, "/?tag=schnell")
+		fastDone <- struct {
+			status int
+			body   string
+			err    error
+		}{status, body, err}
+	}()
+	select {
+	case got := <-fastDone:
+		if got.err != nil {
+			releaseSlow()
+			t.Fatalf("schnelle Anfrage: %v", got.err)
+		}
+		if got.status != http.StatusOK || got.body != "schnell:schnell" {
+			releaseSlow()
+			t.Fatalf("schnelle Anfrage = %d %q, erwartet 200 %q", got.status, got.body, "schnell:schnell")
+		}
+	case <-time.After(2 * time.Second):
+		releaseSlow()
+		t.Fatal("schnelle Anfrage wurde durch den langsamen net-Aufruf blockiert")
+	}
+
+	releaseSlow()
+	select {
+	case <-slowDone:
+		if slowErr != nil {
+			t.Fatalf("langsame Anfrage: %v", slowErr)
+		}
+		if slowStatus != http.StatusOK || slowBody != "langsam:langsam" {
+			t.Fatalf("langsame Anfrage = %d %q, erwartet 200 %q", slowStatus, slowBody, "langsam:langsam")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("langsame Anfrage wurde nicht beendet")
+	}
+}
+
+func fetch(srv *httptest.Server, path string) (int, string, error) {
+	resp, err := srv.Client().Get(srv.URL + path)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return resp.StatusCode, "", err
+	}
+	return resp.StatusCode, string(data), nil
 }
 
 func TestLoadCorruptFile(t *testing.T) {

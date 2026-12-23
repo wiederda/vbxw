@@ -48,8 +48,23 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Request.MaxBody != 1048576 {
 		t.Errorf("request.max_body = %d", cfg.Request.MaxBody)
 	}
+	if cfg.Request.MaxConcurrent != 64 {
+		t.Errorf("request.max_concurrent = %d", cfg.Request.MaxConcurrent)
+	}
 	if !cfg.Request.CSRF {
 		t.Error("request.csrf muss standardmäßig aktiv sein")
+	}
+	if !cfg.Security.SSRF.Enabled {
+		t.Error("security.ssrf.enabled muss standardmäßig aktiv sein")
+	}
+	if len(cfg.Security.SSRF.Allow) != 0 {
+		t.Errorf("security.ssrf.allow = %v, erwartet leer", cfg.Security.SSRF.Allow)
+	}
+	if cfg.Security.Net.MaxResponseSize != "10mb" {
+		t.Errorf("security.net.max_response_size = %q, erwartet 10mb", cfg.Security.Net.MaxResponseSize)
+	}
+	if cfg.Security.Net.MaxDownloadSize != "10mb" {
+		t.Errorf("security.net.max_download_size = %q, erwartet 10mb", cfg.Security.Net.MaxDownloadSize)
 	}
 	if cfg.Level().String() != "INFO" {
 		t.Errorf("level = %s", cfg.Level())
@@ -60,7 +75,7 @@ func TestLoadExplicitValues(t *testing.T) {
 	_, path := writeConfig(t, `{
   "server": {"root": "www", "address": "127.0.0.1", "port": 8080},
   "session": {"timeout": "5m"},
-  "request": {"max_body": 2048, "csrf": true},
+  "request": {"max_body": 2048, "max_concurrent": 16, "csrf": true},
   "shutdown": {"timeout": "3s"},
   "logging": {"level": "debug"}
 }`)
@@ -77,7 +92,7 @@ func TestLoadExplicitValues(t *testing.T) {
 	if cfg.ShutdownTimeout() != 3*time.Second {
 		t.Errorf("shutdown.timeout = %s", cfg.ShutdownTimeout())
 	}
-	if cfg.Request.MaxBody != 2048 || !cfg.Request.CSRF {
+	if cfg.Request.MaxBody != 2048 || cfg.Request.MaxConcurrent != 16 || !cfg.Request.CSRF {
 		t.Errorf("request = %+v", cfg.Request)
 	}
 	if cfg.Level().String() != "DEBUG" {
@@ -97,6 +112,110 @@ func TestEffectivePortUsesTLS(t *testing.T) {
 	cfg.Server.Port = 8443
 	if got := cfg.EffectivePort(); got != 8443 {
 		t.Errorf("ausdrücklicher Port = %d", got)
+	}
+}
+
+func TestLoadSSRFExplicitValues(t *testing.T) {
+	_, path := writeConfig(t, `{
+  "security": {"ssrf": {"enabled": false, "allow": ["127.0.0.1:8080", "[::1]:8081", "192.168.1.10:5432"]}}
+}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Security.SSRF.Enabled {
+		t.Error("security.ssrf.enabled wurde nicht übernommen")
+	}
+	if len(cfg.Security.SSRF.Allow) != 3 {
+		t.Fatalf("security.ssrf.allow = %v", cfg.Security.SSRF.Allow)
+	}
+}
+
+func TestLoadSSRFAllowlistKeepsDefaultEnabled(t *testing.T) {
+	_, path := writeConfig(t, `{"security": {"ssrf": {"allow": ["127.0.0.1:8080"]}}}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Security.SSRF.Enabled {
+		t.Error("security.ssrf.enabled muss bei fehlendem Feld aktiv bleiben")
+	}
+	if len(cfg.Security.SSRF.Allow) != 1 || cfg.Security.SSRF.Allow[0] != "127.0.0.1:8080" {
+		t.Errorf("security.ssrf.allow = %v", cfg.Security.SSRF.Allow)
+	}
+}
+
+func TestLoadRejectsInvalidSSRFAllowlist(t *testing.T) {
+	invalid := []string{
+		`"localhost:8080"`,
+		`"127.0.0.1:0"`,
+		`"127.0.0.1:70000"`,
+		`"10.0.0.0/8:80"`,
+		`"*:80"`,
+		`"::1:8080"`,
+		`"127.0.0.1:abc"`,
+	}
+	for _, entry := range invalid {
+		_, path := writeConfig(t, `{"security": {"ssrf": {"enabled": false, "allow": [`+entry+`]}}}`)
+		if _, err := Load(path); err == nil {
+			t.Errorf("ungültiger Allowlist-Eintrag %s wurde akzeptiert", entry)
+		}
+	}
+}
+
+func TestLoadNetLimitExplicitValues(t *testing.T) {
+	_, path := writeConfig(t, `{
+  "security": {"net": {"max_response_size": "2kb", "max_download_size": 4194304}}
+}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Security.Net.MaxResponseSize != "2kb" {
+		t.Errorf("max_response_size = %q", cfg.Security.Net.MaxResponseSize)
+	}
+	if cfg.Security.Net.MaxDownloadSize != "4194304" {
+		t.Errorf("max_download_size = %q", cfg.Security.Net.MaxDownloadSize)
+	}
+}
+
+func TestLoadNetLimitPartialKeepsDefaults(t *testing.T) {
+	_, path := writeConfig(t, `{"security": {"net": {"max_response_size": "1 MB"}}}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Security.Net.MaxResponseSize != "1 MB" {
+		t.Errorf("max_response_size = %q", cfg.Security.Net.MaxResponseSize)
+	}
+	if cfg.Security.Net.MaxDownloadSize != "10mb" {
+		t.Errorf("max_download_size = %q, erwartet Standard 10mb", cfg.Security.Net.MaxDownloadSize)
+	}
+}
+
+func TestLoadRejectsInvalidNetLimit(t *testing.T) {
+	invalid := []string{
+		`"max_response_size": ""`,
+		`"max_response_size": "0"`,
+		`"max_response_size": "-1"`,
+		`"max_response_size": "-1mb"`,
+		`"max_response_size": "1tb"`,
+		`"max_response_size": "abc"`,
+		`"max_response_size": 0`,
+		`"max_response_size": -10`,
+		`"max_download_size": ""`,
+		`"max_download_size": "0kb"`,
+		`"max_download_size": "1.5mb"`,
+	}
+	for _, field := range invalid {
+		_, path := writeConfig(t, `{"security": {"net": {`+field+`}}}`)
+		if _, err := Load(path); err == nil {
+			t.Errorf("ungültige Einstellung security.net.%s wurde akzeptiert", field)
+		}
+	}
+	_, path := writeConfig(t, `{"security": {"net": {"unbekannt": "1kb"}}}`)
+	if _, err := Load(path); err == nil {
+		t.Error("unbekanntes Feld in security.net wurde akzeptiert")
 	}
 }
 
@@ -226,6 +345,13 @@ func TestLoadRejectsInvalidBodyLimit(t *testing.T) {
 	_, path := writeConfig(t, `{"request": {"max_body": 0}}`)
 	if _, err := Load(path); err == nil {
 		t.Fatal("ungültige Größenbegrenzung wurde akzeptiert")
+	}
+}
+
+func TestLoadRejectsInvalidMaxConcurrent(t *testing.T) {
+	_, path := writeConfig(t, `{"request": {"max_concurrent": 0}}`)
+	if _, err := Load(path); err == nil {
+		t.Fatal("ungültiges Parallelitätslimit wurde akzeptiert")
 	}
 }
 

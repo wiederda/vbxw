@@ -26,6 +26,7 @@ var containerEnvNames = []string{
 	EnvTLSPQC,
 	EnvLogLevel,
 	EnvLogTarget,
+	EnvRequestMaxConcurrent,
 	EnvFastCGINetwork,
 	EnvFastCGIAddress,
 	EnvFastCGISocketMode,
@@ -89,6 +90,15 @@ func TestLoadContainerDefaults(t *testing.T) {
 	if cfg.Level().String() != "INFO" {
 		t.Errorf("level = %s", cfg.Level())
 	}
+	if cfg.Request.MaxConcurrent != 64 {
+		t.Errorf("request.max_concurrent = %d", cfg.Request.MaxConcurrent)
+	}
+	if !cfg.Security.SSRF.Enabled {
+		t.Error("SSRF-Schutz ist im Container nicht standardmäßig aktiv")
+	}
+	if cfg.Security.Net.MaxResponseSize != "10mb" || cfg.Security.Net.MaxDownloadSize != "10mb" {
+		t.Errorf("security.net im Container = %+v, erwartet Standard 10mb", cfg.Security.Net)
+	}
 
 	listeners := cfg.Listeners()
 	if len(listeners) != 1 {
@@ -114,6 +124,7 @@ func TestLoadContainerExplicitValues(t *testing.T) {
 	t.Setenv(EnvTLSKey, "/run/secrets/vbxw_key")
 	t.Setenv(EnvLogLevel, "debug")
 	t.Setenv(EnvLogTarget, "stderr")
+	t.Setenv(EnvRequestMaxConcurrent, "8")
 
 	cfg, err := LoadContainer()
 	if err != nil {
@@ -130,6 +141,9 @@ func TestLoadContainerExplicitValues(t *testing.T) {
 	}
 	if cfg.LogTarget != "stderr" {
 		t.Errorf("log target = %q", cfg.LogTarget)
+	}
+	if cfg.Request.MaxConcurrent != 8 {
+		t.Errorf("request.max_concurrent = %d", cfg.Request.MaxConcurrent)
 	}
 	listeners := cfg.Listeners()
 	if len(listeners) != 1 {
@@ -180,6 +194,7 @@ func TestLoadContainerInvalidValues(t *testing.T) {
 		{"Wahrheitswert", EnvTLSEnabled, "vielleicht"},
 		{"Log-Stufe", EnvLogLevel, "laut"},
 		{"Log-Ziel", EnvLogTarget, "datei"},
+		{"Parallelität", EnvRequestMaxConcurrent, "0"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

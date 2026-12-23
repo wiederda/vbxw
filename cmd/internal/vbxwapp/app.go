@@ -94,10 +94,13 @@ func ContainerLogger(level slog.Level, target string) (*slog.Logger, io.Closer, 
 
 func NewSite(cfg *configfile.File, logger *slog.Logger) (*vbxhtml.Site, error) {
 	site, err := vbxhtml.New(cfg.Server.Root, vbxhtml.Options{
-		MaxBodyBytes: cfg.Request.MaxBody,
-		Logger:       logger,
-		SessionTTL:   cfg.SessionTimeout(),
-		RequireCSRF:  cfg.Request.CSRF,
+		MaxBodyBytes:  cfg.Request.MaxBody,
+		MaxConcurrent: cfg.Request.MaxConcurrent,
+		Logger:        logger,
+		SessionTTL:    cfg.SessionTimeout(),
+		RequireCSRF:   cfg.Request.CSRF,
+		SSRF:          &cfg.Security.SSRF,
+		NetLimit:      &cfg.Security.Net,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("Dokumentenverzeichnis: %w", err)

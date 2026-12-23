@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"vbxw/logging"
+	"vbxw/netlimit"
+	"vbxw/ssrf"
 )
 
 const (
@@ -35,6 +37,7 @@ const (
 	defaultRoot           = "./www"
 	defaultSessionTimeout = 30 * time.Minute
 	defaultMaxBody        = 1048576
+	defaultMaxConcurrent  = 64
 	defaultShutdown       = 10 * time.Second
 	defaultLogLevel       = "info"
 
@@ -46,6 +49,7 @@ type File struct {
 	Server   ServerConfig   `json:"server"`
 	Session  SessionConfig  `json:"session"`
 	Request  RequestConfig  `json:"request"`
+	Security SecurityConfig `json:"security"`
 	Shutdown ShutdownConfig `json:"shutdown"`
 	Logging  LoggingConfig  `json:"logging"`
 	FastCGI  FastCGIConfig  `json:"fastcgi"`
@@ -104,9 +108,26 @@ type SessionConfig struct {
 
 // RequestConfig begrenzt Anfragen und schaltet die CSRF-Prüfung ein.
 type RequestConfig struct {
-	MaxBody int64 `json:"max_body"`
-	CSRF    bool  `json:"csrf"`
+	MaxBody       int64 `json:"max_body"`
+	MaxConcurrent int   `json:"max_concurrent"`
+	CSRF          bool  `json:"csrf"`
 }
+
+// SecurityConfig bündelt sicherheitsrelevante Einstellungen der Instanz.
+type SecurityConfig struct {
+	SSRF SSRFConfig `json:"ssrf"`
+	Net  NetConfig  `json:"net"`
+}
+
+// NetConfig steuert die Größenbegrenzung ausgehender HTTP-Antworten. Die
+// Standardwerte sind 10mb für Antworten im Speicher und für Downloads.
+type NetConfig = netlimit.Config
+
+// SSRFConfig steuert den SSRF-Schutz einer VBXW-Instanz. Der Schutz ist
+// standardmäßig aktiv; Ausnahmen werden ausschließlich als exakte IP:Port-Paare
+// in Allow freigegeben. Der Alias entspricht dem Konfigurationstyp der
+// SSRF-Richtlinie.
+type SSRFConfig = ssrf.Config
 
 // ShutdownConfig begrenzt das geordnete Beenden.
 type ShutdownConfig struct {
@@ -183,8 +204,12 @@ func Default() File {
 			Address: defaultAddress,
 			Port:    0,
 		},
-		Session:  SessionConfig{Timeout: defaultSessionTimeout.String()},
-		Request:  RequestConfig{MaxBody: defaultMaxBody, CSRF: true},
+		Session: SessionConfig{Timeout: defaultSessionTimeout.String()},
+		Request: RequestConfig{MaxBody: defaultMaxBody, MaxConcurrent: defaultMaxConcurrent, CSRF: true},
+		Security: SecurityConfig{
+			SSRF: SSRFConfig{Enabled: true},
+			Net:  netlimit.DefaultConfig(),
+		},
 		Shutdown: ShutdownConfig{Timeout: defaultShutdown.String()},
 		Logging:  LoggingConfig{Level: defaultLogLevel},
 		FastCGI:  defaultFastCGI(),
@@ -336,6 +361,18 @@ func (f *File) Validate() error {
 
 	if f.Request.MaxBody <= 0 {
 		return fmt.Errorf("request.max_body muss größer als 0 sein (ist %d)", f.Request.MaxBody)
+	}
+	if f.Request.MaxConcurrent <= 0 {
+		return fmt.Errorf("request.max_concurrent muss größer als 0 sein (ist %d)", f.Request.MaxConcurrent)
+	}
+	if _, err := ssrf.ParseAllowlist(f.Security.SSRF.Allow); err != nil {
+		return fmt.Errorf("security.ssrf.allow: %w", err)
+	}
+	if _, err := netlimit.ParseSize(f.Security.Net.MaxResponseSize); err != nil {
+		return fmt.Errorf("security.net.max_response_size: %w", err)
+	}
+	if _, err := netlimit.ParseSize(f.Security.Net.MaxDownloadSize); err != nil {
+		return fmt.Errorf("security.net.max_download_size: %w", err)
 	}
 	if _, err := ParseLevel(f.Logging.Level); err != nil {
 		return err

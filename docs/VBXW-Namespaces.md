@@ -56,7 +56,9 @@ vorhanden. Die hier beschriebenen Regeln gelten für den Einsatz in VBXW-Seiten.
 ## 3. Namespace `net`
 
 `net` stellt ausgehende Netzwerk- und HTTP-Aufrufe bereit. Es ergänzt `web`,
-das ausschließlich eingehende Anfragen verarbeitet.
+das ausschließlich eingehende Anfragen verarbeitet. Alle ausgehenden Zugriffe
+unterliegen in VBXW dem standardmäßig aktiven SSRF-Schutz (siehe Abschnitt 3.3
+und `docs/VBXW.md`).
 
 ### 3.1 Funktionsumfang
 
@@ -64,10 +66,10 @@ das ausschließlich eingehende Anfragen verarbeitet.
 
 | Funktion | Signatur | Verhalten |
 |---|---|---|
-| `net.Get` | `url [, token, retries, baseDelayMs, maxDelayMs]` | GET, Standard-Timeout 15 s, Retry bei Netzwerkfehler/5xx/429, Body ohne Größenlimit |
+| `net.Get` | `url [, token, retries, baseDelayMs, maxDelayMs]` | GET, Standard-Timeout 15 s, Retry bei Netzwerkfehler/5xx/429, Body im Speicher begrenzt durch `security.net.max_response_size` |
 | `net.Post` | `url, data [, token, retries, baseDelayMs, maxDelayMs]` | POST, JSON wird an `{`/`[` erkannt, sonst Formularinhalt; sonst wie `net.Get` |
-| `net.PostFile` | `url, pfad, contentType [, token, retries, baseDelayMs, maxDelayMs, timeoutMs]` | sendet eine Datei als Body; Datei wird vollständig in den Speicher gelesen |
-| `net.Download` | `url [, path, token, retries, baseDelayMs, maxDelayMs]` | lädt eine Datei; nur HTTP 200, **kein Timeout**, überschreibt das Ziel |
+| `net.PostFile` | `url, pfad, contentType [, token, retries, baseDelayMs, maxDelayMs, timeoutMs]` | sendet eine Datei als Body; Upload wird vollständig in den Speicher gelesen, die Antwort des Ziels unterliegt `security.net.max_response_size` |
+| `net.Download` | `url [, path, token, retries, baseDelayMs, maxDelayMs]` | lädt eine Datei direkt in das Ziel; nur HTTP 200, **kein Timeout**, überschreibt das Ziel; Dateigröße begrenzt durch `security.net.max_download_size` |
 | `net.Available` | `url` | prüft Erreichbarkeit (HEAD, bei Fehler GET, 5 s), 2xx gilt als erreichbar |
 | `net.Status` | `[url]` | ohne Argument letzter Statuscode, mit URL HEAD-Abfrage; globaler Zustand |
 
@@ -129,15 +131,33 @@ das ausschließlich eingehende Anfragen verarbeitet.
 
 ### 3.3 Nutzungsregeln
 
-- **Blockierendes Verhalten:** VBX-Code läuft in VBXW prozessweit serialisiert.
-  Ein langsamer Netzaufruf blockiert alle anderen Seitenanfragen. Timeouts und
-  Retries klein halten und `net` nicht in stark frequentierten Seiten einsetzen.
-- **Keine Größenbegrenzung:** Antworten werden vollständig in den Speicher
-  gelesen. Nur vertrauenswürdige Ziele ansprechen und die Antwortgröße
-  begrenzen, soweit die Gegenstelle das zulässt.
-- **Kein SSRF-Schutz:** Jede URL ist erlaubt, auch `localhost`, private Netze,
-  Link-Local- und Metadaten-Adressen. URLs niemals ungeprüft aus
-  Benutzereingaben übernehmen.
+- **Blockierendes Verhalten:** Ein langsamer Netzaufruf blockiert andere
+  Seitenanfragen nicht, belegt aber bis zu seinem Ende einen Platz im Limit
+  `request.max_concurrent`. Timeouts und Retries klein halten und `net` nicht
+  in stark frequentierten Seiten einsetzen.
+- **Größenbegrenzung ausgehender HTTP-Antworten:** In VBXW gelten
+  `security.net.max_response_size` (Standard `10mb`) für alle in den Speicher
+  gelesenen Antworten und `security.net.max_download_size` (Standard `10mb`)
+  für die Zieldatei von `net.Download`. Die Grenzen prüfen die tatsächlich
+  empfangenen Bytes, auch ohne `Content-Length`, bei Chunked Transfer Encoding
+  und nach Dekomprimierung. `net.PostFile` begrenzt nur die Antwort, nicht den
+  Upload. Bei Überschreitung brechen die Funktionen den Empfang ab, schließen
+  die Verbindung und liefern einen Fehlerwert; `net.Download` entfernt die
+  unvollständige Datei. Die Begrenzung ist VBXW-spezifisch und gilt nicht in
+  VBXC, VBXR oder VBXD.
+- **SSRF-Schutz (Standard aktiv):** Private, lokale, link-locale, reservierte
+  und Cloud-Metadaten-Ziele sind ohne exakte Freigabe blockiert; öffentliche
+  Ziele bleiben erreichbar. Freigaben stehen ausschließlich in
+  `security.ssrf.allow` als `IP:PORT` bzw. `[IPv6]:PORT` (keine Hostnamen,
+  Wildcards, Netzbereiche oder Zonen-IDs). Geprüft werden alle
+  `net`-Funktionen einschließlich DNS, TCP, UDP, HTTP, Redirects und
+  IPv4-gemappter IPv6-Adressen; DNS-Antworten werden vollständig geprüft und
+  die Verbindung wird an die geprüfte IP gebunden. Unbehandelte Fehler liefern
+  `403` (blockiert), `502` (Netzwerk-/Verbindungsfehler) oder `504`
+  (Timeout); Protokolle enthalten keine Zugangsdaten oder vertraulichen
+  Request-Daten. Beim Start wird jeder Allowlist-Eintrag auf Erreichbarkeit
+  geprüft und protokolliert; nicht erreichbare Ziele verhindern den Start
+  nicht und sind keine dauerhafte Freigabe.
 - **Keine Header-Steuerung:** Neben `User-Agent` und den Auth-Präfixen lassen
   sich keine eigenen Header setzen. Verfügbar sind `gl:` (GitLab),
   `gh:`/`b:` (Bearer) und `a:` (roher Authorization-Header); ohne Präfix wird
@@ -343,14 +363,18 @@ End If
   Seiten gemeinsam und kann nicht pro Website oder Route eingeschränkt werden.
   Die Standardmodule `app`, `file` und `folder` sind außerdem unabhängig von
   `#use` verfügbar; Seiten bleiben vertrauenswürdiger Anwendungscode.
-- **Keine Härtung von `net`:** Größenlimits, harte Timeouts für
-  `net.Download`, eine Ziel-Allowlist und SSRF-Schutz sind nicht umgesetzt.
+- **SSRF-Schutz und Antwortgrenzen vorhanden, übrige Härtung offen:** Der
+  standardmäßig aktive SSRF-Schutz mit exakter IP:Port-Allowlist
+  (`security.ssrf`), DNS-Pinning, Redirect-Neuprüfung und Startprüfung sowie
+  die konfigurierbaren Antwortgrenzen (`security.net`) sind umgesetzt.
+  `net.Download` hat weiterhin kein Timeout und überschreibt Ziele ohne
+  Rückfrage; `net` bleibt synchron und blockierend.
 - **Keine Isolation der JSON-Engine:** Der globale Zustand bleibt bestehen.
 - **Kein Plugin-Konzept:** WASM-Plugins werden weiterhin über `#use` geladen,
   laufen im Prozess und sind nicht pro Website isoliert.
 
 Mögliche nächste Schritte sind die konfigurierbare Freigabe pro Website und
-die Härtung ausgehender HTTP-Aufrufe mit Antwortgrößenlimit, festen Timeouts
-und Ziel-/Redirect-Policy. Bekannte `net`-Grenzen sind `net.Html` (Modul
-`Encode`), `net.Status` (vertauschte Registerfelder) und `net.Resolve`
-(unbedingtes `:53`).
+festen Timeouts für ausgehende HTTP-Aufrufe (insbesondere `net.Download`).
+Antwortgrößen- und Ziel-/Redirect-Policy sind umgesetzt. Bekannte
+`net`-Grenzen sind `net.Html` (Modul `Encode`), `net.Status` (vertauschte
+Registerfelder) und `net.Resolve` (unbedingtes `:53`).

@@ -2,7 +2,6 @@ package web
 
 import (
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -269,66 +268,5 @@ func TestRequestEventAndAjax(t *testing.T) {
 	}
 	if req3.Event() != "" {
 		t.Errorf("unerwartetes Ereignis %q", req3.Event())
-	}
-}
-
-func TestServeSetsAndRestoresContext(t *testing.T) {
-	if Current() != nil {
-		t.Fatal("Current() ist außerhalb von Serve nicht nil")
-	}
-	ctx := NewContext(NewRequest(), NewResponse())
-	ctx.Request.Path = "/x"
-	err := Serve(ctx, func() error {
-		if Current() != ctx {
-			t.Error("Current() liefert nicht den gesetzten Context")
-		}
-		if Current().Request.Path != "/x" {
-			t.Error("Request nicht erreichbar")
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("Serve: %v", err)
-	}
-	if Current() != nil {
-		t.Error("Context wurde nicht zurückgesetzt")
-	}
-}
-
-func TestServeSerializes(t *testing.T) {
-	const n = 40
-	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		inside  int
-		maxSeen int
-	)
-	wg.Add(n)
-	for i := 0; i < n; i++ {
-		go func(i int) {
-			defer wg.Done()
-			ctx := NewContext(NewRequest(), NewResponse())
-			ctx.Request.Path = "/" + string(rune('a'+i%26))
-			_ = Serve(ctx, func() error {
-				mu.Lock()
-				inside++
-				if inside > maxSeen {
-					maxSeen = inside
-				}
-				mu.Unlock()
-				if Current() != ctx {
-					t.Error("fremder Context während der Verarbeitung")
-				}
-				time.Sleep(time.Millisecond)
-				mu.Lock()
-				inside--
-				mu.Unlock()
-				return nil
-			})
-		}(i)
-	}
-	wg.Wait()
-	if maxSeen != 1 {
-		t.Errorf("%d gleichzeitige Verarbeitungen, erwartet 1", maxSeen)
 	}
 }

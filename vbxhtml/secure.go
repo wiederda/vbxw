@@ -82,10 +82,10 @@ func endRequestSecrets(ctx *web.Context) {
 	}
 }
 
-// activeRequestSecrets liefert den Speicher der laufenden Anfrage. Außerhalb
-// eines web.Serve-Aufrufs gibt es keinen Kontext; dann wird nichts markiert.
-func activeRequestSecrets() *secretStore {
-	ctx := web.Current()
+// activeRequestSecrets liefert den Speicher der laufenden Anfrage über den
+// Ausführungskontext der VM. Ohne Anfragekontext wird nichts markiert.
+func activeRequestSecrets(execCtx any) *secretStore {
+	ctx, _ := execCtx.(*web.Context)
 	if ctx == nil {
 		return nil
 	}
@@ -96,13 +96,13 @@ func activeRequestSecrets() *secretStore {
 }
 
 func init() {
-	stdlib.Register("Mark", secureModule, "value",
+	stdlib.RegisterScoped("Mark", secureModule, "value",
 		"Interne Markierung vertraulicher Werte für VBXW-Seiten.",
-		func(args []value.Value) value.Value {
+		func(execCtx any, args []value.Value) value.Value {
 			if len(args) < 1 {
 				return value.ErrorVal("__secure.Mark(value) benötigt ein Argument")
 			}
-			if store := activeRequestSecrets(); store != nil {
+			if store := activeRequestSecrets(execCtx); store != nil {
 				store.addValue(args[0])
 			}
 			return args[0]

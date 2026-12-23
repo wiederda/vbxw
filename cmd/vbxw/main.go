@@ -24,8 +24,8 @@ import (
 	"syscall"
 	"time"
 
-	"vbxw/cmd/internal/vbxwapp"
 	"vbxw"
+	"vbxw/cmd/internal/vbxwapp"
 	"vbxw/configfile"
 	"vbxw/service"
 )
@@ -85,8 +85,9 @@ hinterlegt den vollständigen Pfad der Konfigurationsdatei dauerhaft. Mit
 Hinweise:
   - Seiten werden beim ersten Zugriff übersetzt und bei Änderung der Datei
     automatisch neu übersetzt.
-  - Der VBX-Code wird serialisiert ausgeführt: Parallele Anfragen warten,
-    bis die laufende Anfrage fertig ist. Jede Anfrage erhält eigene
+  - Der VBX-Code wird pro Anfrage in einer eigenen VM ausgeführt. Bis zur
+    Grenze request.max_concurrent laufen Anfragen parallel; ein langsamer
+    Netzaufruf blockiert andere Anfragen nicht. Jede Anfrage erhält eigene
     Seitenvariablen.
   - Ist VBXW_CONTAINER=1 gesetzt, liest VBXW die Einstellungen aus den
     VBXW_*-Umgebungsvariablen. Eine config.json wird dann nicht verwendet;

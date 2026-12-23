@@ -254,9 +254,10 @@ und die Ausgabe steht automatisch an der richtigen Stelle.
   Neustart ist nach dem Bearbeiten einer Seite nicht nötig.
 - Jede Anfrage führt das Programm in einer eigenen VM aus. Globale
   Seitenvariablen sind dadurch je Anfrage frisch.
-- Die VBX-Runtime ist nicht nebenläufig sicher. VBXW nimmt parallele
-  Verbindungen an, führt den VBX-Code aber serialisiert aus. Eine Anfrage
-  wartet, bis die laufende Anfrage beendet ist.
+- Jede Anfrage führt das Programm in einer eigenen VM mit eigenem
+  Ausführungskontext und eigenen Seitenvariablen aus. Bis zu
+  `request.max_concurrent` Anfragen laufen direkt parallel; ein langsamer
+  Netzaufruf blockiert andere Anfragen nicht.
 - Fehler in einem Block führen zu `500`. Einzelheiten mit der Zeile der
   HTML-Seite stehen im Protokoll, nicht im Antworttext.
 
@@ -288,7 +289,18 @@ Dokumentenverzeichnis oder TLS gibt es nicht.
   },
   "request": {
     "max_body": 1048576,
+    "max_concurrent": 64,
     "csrf": true
+  },
+  "security": {
+    "ssrf": {
+      "enabled": true,
+      "allow": []
+    },
+    "net": {
+      "max_response_size": "10mb",
+      "max_download_size": "10mb"
+    }
   },
   "shutdown": {
     "timeout": "10s"
@@ -323,7 +335,12 @@ Danach ist die Demo unter `http://127.0.0.1:9080/` erreichbar.
 | `server.tls` | `pqc` | Hybriden PQC-Schlüsselaustausch aktivieren (`true`) oder auf klassische Verfahren beschränken (`false`); fehlt: Go-Standard |
 | `session` | `timeout` | Lebensdauer einer Session |
 | `request` | `max_body` | Maximale Größe des Request-Bodys in Bytes |
+| `request` | `max_concurrent` | Maximale Zahl gleichzeitig ausgeführter Seitenanfragen; Standard `64` |
 | `request` | `csrf` | Zentrale CSRF-Prüfung für `POST`, `PUT`, `PATCH` und `DELETE`; Standard `true` |
+| `security.ssrf` | `enabled` | SSRF-Schutz für ausgehende Netzwerkzugriffe; Standard `true` |
+| `security.ssrf` | `allow` | Ausnahmen für nicht öffentliche Ziele als exakte Paare `IP:PORT` bzw. `[IPv6]:PORT`; Standard leer |
+| `security.net` | `max_response_size` | maximale Größe ausgehender HTTP-Antworten im Speicher als Byte-Wert oder mit Einheit `b`, `kb`, `mb`, `gb` (Groß-/Kleinschreibung unkritisch); Standard `10mb` |
+| `security.net` | `max_download_size` | maximale Dateigröße für `net.Download` als Byte-Wert oder mit Einheit `b`, `kb`, `mb`, `gb`; Standard `10mb` |
 | `shutdown` | `timeout` | Frist für geordnetes Beenden |
 | `logging` | `level` | `debug`, `info`, `warning` oder `error` |
 | `logging` | `file` | optionale Logdatei; relative Pfade beziehen sich auf die `config.json`; fehlt: bisheriges Ziel (Windows-Dienst Ereignisprotokoll, sonst `stderr`) |
@@ -342,8 +359,17 @@ Danach ist die Demo unter `http://127.0.0.1:9080/` erreichbar.
 - Dokumentenverzeichnis: `./www`
 - Session-Lebensdauer: `30m`
 - Maximale Request-Größe: `1048576` Bytes
+- Maximale gleichzeitige Seitenausführungen: `64`
 - Multipart-Anfrage: höchstens 1000 Formularfelder und Dateien zusammen
 - CSRF-Prüfung: aktiviert (mit `request.csrf: false` ausdrücklich abschaltbar)
+- SSRF-Schutz: aktiviert mit leerer Allowlist (mit `security.ssrf.enabled: false`
+  ausdrücklich abschaltbar). Öffentliche Ziele bleiben erreichbar; private,
+  lokale, reservierte und Cloud-Metadaten-Ziele sind ohne exakte Freigabe
+  blockiert. Gilt im Standalone- und FastCGI-Betrieb.
+- Begrenzung ausgehender HTTP-Antworten: `security.net.max_response_size` und
+  `security.net.max_download_size` stehen jeweils auf `10mb`
+  (`10485760` Bytes). Ungültige, leere, negative oder `0`-Werte verhindern den
+  Start.
 - Shutdown-Frist: `10s`
 - Log-Level: `info`
 - Logdatei: nicht gesetzt; ohne `logging.file` bleibt das bisherige Ziel
@@ -515,6 +541,7 @@ wirkungslos.
 | `VBXW_TLS_PQC` | – | hybrider PQC-Schlüsselaustausch (`true`/`false`); fehlt: Go-Standard |
 | `VBXW_LOG_LEVEL` | `info` | `debug`, `info`, `warning` oder `error` |
 | `VBXW_LOG_TARGET` | `stdout` | `stdout` oder `stderr` |
+| `VBXW_REQUEST_MAX_CONCURRENT` | `64` | maximale Zahl gleichzeitig ausgeführter Seitenanfragen |
 | `VBXW_FASTCGI_NETWORK` | `unix` | `unix`, `tcp` oder `inherit` |
 | `VBXW_FASTCGI_ADDRESS` | `/var/lib/vbxw/fastcgi.sock` | Socket-Pfad oder Loopback-Adresse; bei `tcp` Standard `127.0.0.1:9000`, bei `inherit` leer |
 | `VBXW_FASTCGI_SOCKET_MODE` | `0600` | Rechte eines selbst angelegten Unix-Sockets (z. B. `0660`) |
@@ -530,8 +557,10 @@ wirkungslos.
   `net.ipv4.ip_unprivileged_port_start=0`.
 - Bei TLS lauscht VBXW auf dem HTTP- und dem HTTPS-Port. Der HTTP-Listener
   bleibt für Healthcheck und Reverse-Proxy-Betrieb erreichbar.
-- Session-Laufzeit, Request-Grenzen und CSRF verwenden im Container die
-  Standardwerte; dafür gibt es keine `config.json`.
+- Session-Laufzeit, Request-Größe und CSRF verwenden im Container die
+  Standardwerte; dafür gibt es keine `config.json`. Die maximale Zahl
+  gleichzeitiger Seitenausführungen lässt sich über
+  `VBXW_REQUEST_MAX_CONCURRENT` setzen.
 - `GET /healthz` antwortet im Containerbetrieb mit `200` und `ok`.
 - Das Image enthält `vbxw` und `vbxw-fcgi`. Der Standard-Entrypoint bleibt der
   Standalone-Server `vbxw`. Für FastCGI wird der Start ausdrücklich umgestellt,
@@ -566,9 +595,10 @@ Betriebsentscheidungen stehen in
   Paniken werden mit Aufrufstapel protokolliert und als `500` beantwortet; das
   Zugriffsprotokoll maskiert vertrauliche Query-Parameter wie im
   Standalone-Betrieb.
-- Die VBX-Ausführung bleibt über `serveMu` serialisiert. Parallele
-  FastCGI-Verbindungen und Multiplexing führen nicht zu paralleler
-  VM-Ausführung.
+- Die VBX-Ausführung läuft parallel bis zur Grenze
+  `request.max_concurrent`. Parallele FastCGI-Verbindungen und Multiplexing
+  werden nicht zusätzlich serialisiert; ein langsamer Netzaufruf blockiert
+  andere Anfragen nicht.
 - `vbxw-fcgi` übernimmt bei einer nativen Konfiguration ohne
   `fastcgi`-Bereich weiterhin einen von `stdin` übergebenen Listener
   (`inherit`), um bestehende Startskripte nicht zu brechen. Ein vorhandener
@@ -930,6 +960,59 @@ diese Plattform.
 - Upload-Absicherung und Session-Cookies sind vorhanden; Authentifizierung und
   eine weitergehende Begrenzung des Dateizugriffs sind nicht Bestandteil der
   aktuellen Ausbaustufe.
+- **SSRF-Schutz:** standardmäßig aktiv (`security.ssrf.enabled`, Standard
+  `true`). Ausnahmen sind ausschließlich exakte IP-Adress-Port-Paare in
+  `security.ssrf.allow` (`IP:PORT`, `[IPv6]:PORT`; Port 1–65535). Hostnamen,
+  Wildcards, Netzbereiche, Zonen-IDs und ungültige Einträge werden bei der
+  Konfigurationsprüfung abgelehnt.
+  - Geprüft werden alle von `net` ausgehenden Zugriffe, insbesondere
+    `net.Get`, `net.Post`, `net.Status`/HEAD, `net.PostFile`,
+    `net.Download`, `net.PostForm`, `net.Available`, `net.Connect`,
+    `net.Ping`, `net.PublicIP`, `net.WakeOnLan` sowie die DNS-Funktionen.
+  - IPv4-, IPv6- und IPv4-gemappte IPv6-Adressen werden geprüft. DNS-Namen
+    werden aufgelöst und alle zurückgegebenen IP-Adressen validiert; die
+    Verbindung verwendet ausschließlich die geprüfte numerische IP-Adresse.
+    Das verhindert DNS-Rebinding. HTTP-Weiterleitungen werden vollständig neu
+    aufgelöst, geprüft und gegen die Allowlist abgeglichen.
+  - Beim Start wird jeder Allowlist-Eintrag syntaktisch validiert und mit
+    kurzem TCP-Timeout auf Erreichbarkeit geprüft; das Ergebnis wird als
+    `AVAILABLE`/`UNAVAILABLE` protokolliert. Nicht erreichbare Ziele
+    verhindern den Start nicht und sind keine dauerhafte Freigabe.
+  - Unbehandelte Netzwerkfehler liefern passende HTTP-Statuscodes:
+    `403` bei SSRF-Blockierung, `502` bei Verbindungs-/Netzwerkfehler und
+    `504` bei Zeitüberschreitung. Prozess und andere Requests bleiben
+    unbeeinträchtigt. Protokolle enthalten keine Zugangsdaten, Auth-Header
+    oder vertraulichen URL-Daten.
+  - Die Richtlinie gehört zu VBXW und wird je Ausführungskontext (Instanz)
+    bereitgestellt; VBX-Core-`net`, VBXC, VBXR und VBXD bleiben ohne
+    VBXW-Kontext unverändert.
+- **Begrenzung ausgehender HTTP-Antworten:** VBXW begrenzt die tatsächlich
+  empfangenen Antwortdaten unabhängig von `Content-Length`, auch bei Chunked
+  Transfer Encoding und nach Dekomprimierung (etwa gzip). Die Einstellungen
+  liegen in `security.net.max_response_size` (Standard `10mb`) und
+  `security.net.max_download_size` (Standard `10mb`). Werte sind positive
+  Byte-Werte oder Angaben mit `b`, `kb`, `mb`, `gb` (Groß-/Kleinschreibung
+  unkritisch; ungültige oder negative Werte werden bei der
+  Konfigurationsprüfung abgelehnt).
+  - `max_response_size` gilt für alle in den Speicher gelesenen Antworten,
+    insbesondere `net.Get`, `net.Post`, `net.PostFile` (Antwort, nicht der
+    Upload), `net.PostForm` und `net.PublicIP`; bei `net.Download` für
+    Fehlerantworten, die nicht in die Datei geschrieben werden.
+  - `net.Download` schreibt die erfolgreiche Antwort direkt in die Zieldatei
+    und begrenzt sie separat durch `security.net.max_download_size`, nicht
+    durch `max_response_size`. Bei Überschreitung wird der Empfang abgebrochen,
+    die Verbindung geschlossen und die unvollständige Zieldatei entfernt.
+  - `net.PostFile` begrenzt nicht die hochgeladene Datei, sondern weiterhin
+    die Antwort des Zielservers über `max_response_size`.
+  - Bei Überschreitung wird der Empfang abgebrochen, die Verbindung
+    geschlossen und ein eindeutiger Fehlerwert (mit Hinweis auf
+    `security.net.max_response_size` bzw. `security.net.max_download_size`)
+    zurückgegeben. Der Prozess bleibt aktiv, parallele Anfragen werden nicht
+    beeinträchtigt.
+  - Die Begrenzung ist VBXW-spezifisch und wird über den jeweiligen
+    Ausführungskontext bereitgestellt. Die gemeinsame `net`-Implementierung
+    in VBX-Core bleibt ohne VBXW-Kontext unbegrenzt; VBXC, VBXR, VBXD und
+    `cmd/vbxweb` bleiben unverändert.
 - Passwörter werden mit dem optionalen Modul `password` als Argon2id-Hashes
   gespeichert (individuelles Salt, Standard 64 MiB/3/4, PHC-Format).
   `password.Verify` prüft zeitkonstant, `password.NeedsRehash` erkennt
@@ -1021,6 +1104,12 @@ Regeln:
   kontrolliertem Shutdown (offene Keep-Alive-Verbindungen, `503` auf neuen
   Anfragen, vollständige aktive Antworten, Fristablauf mit
   `DeadlineExceeded`).
+- `vbxw/ssrf`: Allowlist-Parser (IPv4/IPv6, Portbereich, Ablehnung von
+  Hostnamen/Wildcards/Netzbereichen/Zonen-IDs), geschützte IPv4-/IPv6- und
+  IPv4-gemappte Bereiche, DNS-Auflösung mit Prüfung aller IPs und Pinning,
+  HTTP-Transport ohne Proxy, Redirect-Neuprüfung, Startprüfung samt
+  Protokollierung, Fehler- und Statuscode-Mapping, Protokoll ohne sensible
+  Request-Daten.
 - `vbxw/configfile`: Standardwerte, Standardports 80/443, ausdrücklicher
   Port, relative Pfade zur Konfigurationsdatei, unbekannte Felder, weitere
   Daten nach dem JSON, ungültige Adresse/Port/Dauer/Log-Stufe/Body-Limit,
@@ -1059,19 +1148,30 @@ Regeln:
   Neuladen nach Dateiänderung, Body-Limit, Includes/Partials,
   Formularelemente mit Validierung, CSRF-Schutz mit Session-Bindung,
   Query-Ablehnung, deaktiviertem Modus sowie Fragmente und Ereignisdaten;
+  parallele Ausführung (langsamer `net.Get` blockiert andere Anfragen nicht,
+  Seitenzustand-Isolation, `max_concurrent`-Limit);
   `Secure Dim`-Syntax, Datenflussanalyse, Ausgabesenken, Laufzeitprüfung von
   Body/Headern/Cookies/Redirects, kodierte Formen, kurze Werte,
-  Anfrage-Isolation und Regressionen ohne Kennzeichnung.
-- `vbxw/web`: Kontext je Anfrage, Wiederherstellung des vorherigen Zustands
-  und serialisierte Ausführung bei parallelen Aufrufen, Formularelemente,
-  Escaping, Auswahllisten, Mehrfachwerte, Validierungsregeln, CSRF-Token und
-  -Methoden sowie Ereignis- und AJAX-Erkennung.
+  Anfrage-Isolation und Regressionen ohne Kennzeichnung; SSRF-Schutz
+  (Standardblockade lokaler Ziele, exakte Allowlist, Redirect-Prüfung,
+  Verbindungsfehler `502`, Statusmeldungen und Fehler-Statuszuordnung);
+  Begrenzung ausgehender HTTP-Antworten (exakte Grenze, Überschreitung ohne
+  Retry, Chunked ohne `Content-Length`, gzip nach Dekomprimierung, separate
+  Downloadgrenze mit Entfernung unvollständiger Dateien, Uploadgrenze bei
+  `PostFile`, parallele Anfragen unbeeinträchtigt, Schließen der Verbindung).
+- `vbxw/netlimit`: Parser und Validierung der Größenangaben (`b`/`kb`/`mb`/`gb`,
+  Groß-/Kleinschreibung unkritisch, Byte-Werte, Ablehnung negativer,
+  ungültiger und zu großer Werte) sowie Standardwerte `10mb`.
+- `vbxw/web`: Kontext je Anfrage, Formularelemente, Escaping, Auswahllisten,
+  Mehrfachwerte, Validierungsregeln, CSRF-Token und -Methoden sowie Ereignis-
+  und AJAX-Erkennung.
 - `vbxw/namespaces/web`: Registrierung und Verhalten der `web.*`-Builtins mit
   und ohne Webserver-Kontext, Formularbindung, Validierung und Ereignisse.
 - `stdlib`: Die allgemeine Standardbibliothek enthält keine `web.*`-Builtins;
   ein eigener Test sichert diese Trennung ab. Zusätzlich: Argon2id
   hashen/verifizieren, individuelles Salt, Parameter auslesen, `NeedsRehash`,
-  ungültige Eingaben und keine Passwortausgabe in Logs.
+  ungültige Eingaben und keine Passwortausgabe in Logs; ohne VBXW-Kontext
+  bleibt `net.Get` unbegrenzt (auch mit reiner `NetPolicy` ohne Größenlimit).
 
 ## 9. Stand der Entwicklungsphasen
 
@@ -1082,7 +1182,7 @@ Regeln:
 | 3 | HTML und Templates, Layouts und Komponenten | umgesetzt (`vbx:include`, Partials, `web.Render`/`web.RenderFile`) |
 | 4 | Formulare und Eingaben, Komponenten, Validierung | umgesetzt (`web.Form*`, Formularelemente, `web.Validate`/`web.ValidateAll`) |
 | 5 | Sessions und Ereignisse, AJAX, Teilaktualisierung | umgesetzt (Sessions, `web.Event`/`IsEvent`, benannte Fragmente) |
-| 6 | Sicherheit: Authentifizierung, CSRF/XSS, TLS, Uploads | umgesetzt (CSRF-Token, Upload-Absicherung, Session-Cookie mit Secure/SameSite, `Secure Dim` mit statischer und Laufzeitprüfung) |
+| 6 | Sicherheit: Authentifizierung, CSRF/XSS, TLS, Uploads | teilweise umgesetzt (CSRF-Token, Upload-Absicherung, Session-Cookie mit Secure/SameSite, `Secure Dim` mit statischer und Laufzeitprüfung, SSRF-Schutz mit Allowlist und DNS-/Redirect-Prüfung; Authentifizierung und weitergehende Dateizugriffsbegrenzung offen) |
 | 7 | JSON-Endpunkte, Datenbank, Middleware, Uploads, mehrere Anwendungen, Caching | offen |
 | 8 | Betrieb auf Windows, Linux, macOS und Docker, Deployment | teilweise (Windows-/Linux-Dienst, Docker-Image und Compose umgesetzt; Laufzeittest auf Docker und macOS-Build fehlen, JIT nur amd64) |
 | FastCGI | Zusätzlicher Betriebsmodus hinter Apache/nginx mit gemeinsamem Core | umgesetzt (Konzept 5a, Listener/Config/CLI, Shutdown, Tests, Doku, Beispiele; reale Apache-/nginx-Praxis unter Windows geprüft, Linux-Unix-Socket/TLS und Docker-Praxis offen) |

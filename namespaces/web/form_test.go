@@ -30,7 +30,7 @@ func formContext(t *testing.T, method, rawQuery, body string) (*webpkg.Context, 
 
 func TestWebFormValuesAndBinding(t *testing.T) {
 	ctx, _ := formContext(t, "POST", "", "name=W%C3%B6rld&bio=%3Cb%3E&farbe=rot&farbe=blau&agb=on")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		values := callWeb(t, "FormValues", valpkg.StrVal("farbe"))
 		if values.Kind != valpkg.KindArr || len(values.Arr) != 2 {
 			t.Fatalf("FormValues = %+v", values)
@@ -76,7 +76,7 @@ func TestWebFormValuesAndBinding(t *testing.T) {
 
 func TestWebFormComponents(t *testing.T) {
 	ctx, _ := formContext(t, "POST", "", "farbe=rot&farbe=blau")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		choices := valpkg.Value{Kind: valpkg.KindArr, Arr: []valpkg.Value{
 			valpkg.StrVal("rot"),
 			valpkg.Value{Kind: valpkg.KindMap, Map: map[string]valpkg.Value{
@@ -114,7 +114,7 @@ func TestWebFormComponents(t *testing.T) {
 
 func TestWebValidation(t *testing.T) {
 	ctx, _ := formContext(t, "POST", "", "email=keine&name=&passwort=a&passwort2=b&farbe=rot&farbe=gruen")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		if v := callWeb(t, "Validate", valpkg.StrVal("email"), valpkg.StrVal("required,email"), valpkg.StrVal("E-Mail")); v.Str != "E-Mail ist keine gültige E-Mail-Adresse." {
 			t.Errorf("Validate(email) = %q", v.Str)
 		}
@@ -154,7 +154,7 @@ func TestWebValidation(t *testing.T) {
 
 func TestWebFormGetUsesQuery(t *testing.T) {
 	ctx, _ := formContext(t, "GET", "name=Welt", "")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		box := callWeb(t, "TextBox", valpkg.StrVal("name"))
 		if !strings.Contains(box.Str, `value="Welt"`) {
 			t.Errorf("GET-Formular nicht gebunden: %s", box.Str)
@@ -171,7 +171,7 @@ func TestWebFormGetUsesQuery(t *testing.T) {
 
 func TestWebEventAndAjax(t *testing.T) {
 	ctx, _ := formContext(t, "POST", "ajax=1", "event=submit")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		if v := callWeb(t, "Event"); v.Str != "submit" {
 			t.Errorf("Event = %q", v.Str)
 		}
@@ -192,7 +192,7 @@ func TestWebEventAndAjax(t *testing.T) {
 
 func TestWebFormRejectsBadOptions(t *testing.T) {
 	ctx, _ := formContext(t, "POST", "", "")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		if v := callWeb(t, "TextBox", valpkg.StrVal("name"), valpkg.StrVal(""), valpkg.StrVal("keine Map")); v.Kind != valpkg.KindError {
 			t.Errorf("Optionsfehler = %v", v.Kind)
 		}

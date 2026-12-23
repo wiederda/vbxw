@@ -5,8 +5,10 @@ Dieses Dokument schließt die offenen Sicherheits- und Betriebsfragen aus
 aus **Auftrag 6**. Die Architekturgrundsätze des Masterauftrags bleiben
 unverändert: ein gemeinsamer Core mit `Site.Handle` als einzigem dynamischen
 Ausführungspfad, keine zweite Seitenverarbeitung, keine native
-Webserver-Integration, keine Parallelisierung der VM und keine zusätzliche
-Bibliothek. Der Umsetzungsstand von Auftrag 6 ist in Abschnitt 8 dokumentiert.
+Webserver-Integration, keine eigenständige Parallelisierungsinfrastruktur
+(die Parallelität der Seitenanfragen liegt im gemeinsamen Core über
+`request.max_concurrent`) und keine zusätzliche Bibliothek. Der Umsetzungsstand
+von Auftrag 6 ist in Abschnitt 8 dokumentiert.
 
 ## 1. Vertrauenswürdige HTTPS-Erkennung
 
@@ -165,6 +167,15 @@ Regeln:
   außerdem weiterhin dann, wenn eine alte Konfigurationsdatei noch keinen
   Bereich `fastcgi` enthält; ein vorhandener Bereich hat Vorrang.
 - Eine bereits belegte Adresse führt zu einem Startfehler mit klarer Meldung.
+- Der SSRF-Schutz `security.ssrf` gilt auch im FastCGI-Betrieb unverändert:
+  Standalone und FastCGI verwenden dieselbe VBXW-Instanz (`Site`) und
+  Konfiguration. Die Startprüfung der Allowlist wird beim Start protokolliert;
+  blockierte Zugriffe liefern `403`, Verbindungsfehler `502` und Timeouts
+  `504`.
+- Die Begrenzung ausgehender HTTP-Antworten (`security.net.max_response_size`
+  und `security.net.max_download_size`) gilt im FastCGI-Betrieb ebenso, weil
+  Antworten über dieselbe `Site` und denselben Ausführungskontext verarbeitet
+  werden.
   Ein vorhandener Socket-Pfad wird nur dann als verwaister Socket entfernt,
   wenn er tatsächlich ein Socket ist und keine Verbindung annimmt; eine
   vorhandene Datei eines anderen Typs wird nicht gelöscht.
@@ -309,8 +320,9 @@ Ablauf beim Beenden (Signal `SIGINT`/`SIGTERM` oder Abbruch des Kontexts):
    abschließen.
 3. **Fristablauf:** Läuft nach Ablauf der Frist noch eine Anfrage, werden alle
    Verbindungen geschlossen und `Serve` liefert `context.DeadlineExceeded`
-   (Exit-Code 1). Die VM-Serialisierung über `serveMu` bleibt unverändert;
-   durch das Schließen werden keine neuen Handler gestartet.
+   (Exit-Code 1). Die Parallelität der VM-Ausführung über
+   `request.max_concurrent` bleibt unverändert; durch das Schließen werden
+   keine neuen Handler gestartet.
 4. **Keine aktiven Anfragen mehr:** Sobald alle Handler beendet sind, werden
    verbliebene Leerlauf-/Keep-Alive-Verbindungen nach einem kurzen
    Auslaufintervall von 100 ms geschlossen und `Serve` liefert `nil`
@@ -534,9 +546,9 @@ Hinweise:
   Beispielen) oder ein Betrieb mit klebenden Verbindungen (Sticky Sessions)
   je Prozess. Eine Änderung des Session-Stores ist nicht Bestandteil dieser
   Ausbaustufe.
-- **VM-Serialisierung:** Die VBX-Ausführung bleibt über `serveMu` serialisiert;
-  parallele FastCGI-Verbindungen und Multiplexing führen nicht zu paralleler
-  VM-Ausführung.
+- **Parallelität:** Die VBX-Ausführung läuft bis zur Grenze
+  `request.max_concurrent` parallel; parallele FastCGI-Verbindungen und
+  Multiplexing führen nicht zusätzlich zu serialisierter Ausführung.
 - **Keine FastCGI-Authentifizierung:** Der Schutz beruht vollständig auf
   Endpunktrechten (Unix-Socket-Rechte, Loopback, Container-Isolation).
 - **Body-Größe:** `request.max_body` begrenzt den gelesenen Body und führt zu
@@ -588,7 +600,8 @@ Umgesetzt am 2026-12-21:
 - **Transport:** `vbxw/fastcgi` nutzt `net/http/fcgi.Serve`
   (`FCGI_RESPONDER`). Der HTTP-Transporthandler delegiert unverändert an
   `Site.ServeHTTP` und damit an `Site.Handle`; es gibt keine zweite
-  Seitenverarbeitung und keine Parallelisierung der VM.
+  Seitenverarbeitung. (Seit 2026-12-23 läuft die VBX-Ausführung im gemeinsamen
+  Core parallel bis `request.max_concurrent`; siehe `docs/VBXW.md`.)
 - **Request/Response:** Die Übersetzung erfolgt über Go `net/http/fcgi` und
   `cgi.RequestFromMap`; Status, Header, mehrere `Set-Cookie`-Werte,
   Content-Type, Body, leere Antworten, `HEAD` und Fehlerantworten entsprechen
@@ -651,5 +664,6 @@ Voraussetzungen und offene Punkte für den produktiven Einsatz:
 - Es gibt keine FastCGI-Authentifizierung und keinen öffentlichen Endpunkt;
   der Schutz muss über Unix-Socket-Rechte, Loopback und Container-Isolation
   sichergestellt werden.
-- Die VM-Ausführung bleibt serialisiert (amd64-JIT); macOS ist weiterhin durch
-  die fehlenden `darwin`-Implementierungen in `stdlib` eingeschränkt.
+- Die VM-Ausführung läuft parallel bis `request.max_concurrent` (amd64-JIT);
+  macOS ist weiterhin durch die fehlenden `darwin`-Implementierungen in
+  `stdlib` eingeschränkt.

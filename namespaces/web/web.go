@@ -21,8 +21,8 @@ import (
 )
 
 // webContext liefert den Context der laufenden Anfrage oder einen Fehlerwert.
-func webContext() (*webpkg.Context, valpkg.Value) {
-	ctx := webpkg.Current()
+func webContext(execCtx any) (*webpkg.Context, valpkg.Value) {
+	ctx, _ := execCtx.(*webpkg.Context)
 	if ctx == nil {
 		return nil, valpkg.ErrorVal("web: Funktion nur im Webserver verfügbar (Start über vbxw mit #use web)")
 	}
@@ -106,35 +106,35 @@ func initWebFunctions() {
 	// Anfrage
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".Method", "web", "", "Liefert die HTTP-Methode der laufenden Anfrage (z. B. GET oder POST).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Method", "web", "", "Liefert die HTTP-Methode der laufenden Anfrage (z. B. GET oder POST).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.Request.Method)
 	})
 
-	stdlib.Register(ns+".Path", "web", "", "Liefert den angefragten Pfad ohne Query-String.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Path", "web", "", "Liefert den angefragten Pfad ohne Query-String.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.Request.Path)
 	})
 
-	stdlib.Register(ns+".Url", "web", "", "Liefert Pfad und Query-String der laufenden Anfrage.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Url", "web", "", "Liefert Pfad und Query-String der laufenden Anfrage.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.Request.URL())
 	})
 
-	stdlib.Register(ns+".Query", "web", "name, [default]", "Liefert den ersten Wert eines Query-Parameters.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Query", "web", "name, [default]", "Liefert den ersten Wert eines Query-Parameters.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Query: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -144,19 +144,19 @@ func initWebFunctions() {
 		return valpkg.StrVal(webArg(args, 1, ""))
 	})
 
-	stdlib.Register(ns+".QueryAll", "web", "", "Liefert alle Query-Parameter als Map (je Name der erste Wert).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".QueryAll", "web", "", "Liefert alle Query-Parameter als Map (je Name der erste Wert).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return webValuesMap(ctx.Request.Query)
 	})
 
-	stdlib.Register(ns+".Header", "web", "name, [default]", "Liefert den ersten Wert eines Anfrage-Headers.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Header", "web", "name, [default]", "Liefert den ersten Wert eines Anfrage-Headers.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Header: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -166,8 +166,8 @@ func initWebFunctions() {
 		return valpkg.StrVal(webArg(args, 1, ""))
 	})
 
-	stdlib.Register(ns+".Headers", "web", "", "Liefert alle Anfrage-Header als Map (je Name der erste Wert).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Headers", "web", "", "Liefert alle Anfrage-Header als Map (je Name der erste Wert).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -180,19 +180,19 @@ func initWebFunctions() {
 		return valpkg.Value{Kind: valpkg.KindMap, Map: m}
 	})
 
-	stdlib.Register(ns+".Body", "web", "", "Liefert den Anfragetext als Zeichenkette.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Body", "web", "", "Liefert den Anfragetext als Zeichenkette.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(string(ctx.Request.Body))
 	})
 
-	stdlib.Register(ns+".Form", "web", "name, [default]", "Liefert den ersten Wert eines Formularfelds (Body oder Query bei GET-Formularen).", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Form", "web", "name, [default]", "Liefert den ersten Wert eines Formularfelds (Body oder Query bei GET-Formularen).", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Form: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -202,19 +202,19 @@ func initWebFunctions() {
 		return valpkg.StrVal(webArg(args, 1, ""))
 	})
 
-	stdlib.Register(ns+".FormAll", "web", "", "Liefert alle Formular- und Query-Werte als Map (je Name der erste Wert; Body hat Vorrang).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".FormAll", "web", "", "Liefert alle Formular- und Query-Werte als Map (je Name der erste Wert; Body hat Vorrang).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return webValuesMap(ctx.Request.AllFieldValues())
 	})
 
-	stdlib.Register(ns+".Cookie", "web", "name, [default]", "Liefert den Wert eines Anfrage-Cookies.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Cookie", "web", "name, [default]", "Liefert den Wert eines Anfrage-Cookies.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Cookie: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -224,35 +224,35 @@ func initWebFunctions() {
 		return valpkg.StrVal(webArg(args, 1, ""))
 	})
 
-	stdlib.Register(ns+".RemoteIP", "web", "", "Liefert die Adresse des Aufrufers ohne Port.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".RemoteIP", "web", "", "Liefert die Adresse des Aufrufers ohne Port.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.Request.RemoteIP)
 	})
 
-	stdlib.Register(ns+".Event", "web", "", "Liefert das angeforderte Ereignis (Header X-VBX-Event oder Feld event).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Event", "web", "", "Liefert das angeforderte Ereignis (Header X-VBX-Event oder Feld event).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.Request.Event())
 	})
 
-	stdlib.Register(ns+".IsEvent", "web", "name", "Prüft, ob das angeforderte Ereignis dem Namen entspricht.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".IsEvent", "web", "name", "Prüft, ob das angeforderte Ereignis dem Namen entspricht.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.IsEvent: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.BoolVal(strings.EqualFold(ctx.Request.Event(), valpkg.ToString(args[0])))
 	})
 
-	stdlib.Register(ns+".IsAjax", "web", "", "Meldet eine Hintergrundanfrage (X-Requested-With, X-VBX-Ajax oder ajax=1).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".IsAjax", "web", "", "Meldet eine Hintergrundanfrage (X-Requested-With, X-VBX-Ajax oder ajax=1).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -263,35 +263,35 @@ func initWebFunctions() {
 	// Sicherheit: CSRF, Anmeldung, Uploads
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".CSRFToken", "web", "", "Liefert das CSRF-Token der laufenden Session.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".CSRFToken", "web", "", "Liefert das CSRF-Token der laufenden Session.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.CSRFToken())
 	})
 
-	stdlib.Register(ns+".CSRFField", "web", "", "Liefert ein verstecktes Formularfeld mit dem CSRF-Token.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".CSRFField", "web", "", "Liefert ein verstecktes Formularfeld mit dem CSRF-Token.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.CSRFField())
 	})
 
-	stdlib.Register(ns+".CSRFValid", "web", "", "Prüft den CSRF-Token der Anfrage gegen die Session.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".CSRFValid", "web", "", "Prüft den CSRF-Token der Anfrage gegen die Session.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.BoolVal(ctx.CSRFValid())
 	})
 
-	stdlib.Register(ns+".Login", "web", "user", "Meldet einen Benutzer an und erneuert die Session-ID.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Login", "web", "user", "Meldet einen Benutzer an und erneuert die Session-ID.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Login: Benutzer benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -305,8 +305,8 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".Logout", "web", "", "Verwirft die Session und löscht das Cookie im Browser.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Logout", "web", "", "Verwirft die Session und löscht das Cookie im Browser.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -314,24 +314,24 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".User", "web", "", "Liefert den angemeldeten Benutzer oder einen leeren String.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".User", "web", "", "Liefert den angemeldeten Benutzer oder einen leeren String.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.User())
 	})
 
-	stdlib.Register(ns+".IsLoggedIn", "web", "", "Meldet, ob eine Anmeldung über web.Login vorliegt.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".IsLoggedIn", "web", "", "Meldet, ob eine Anmeldung über web.Login vorliegt.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.BoolVal(ctx.IsLoggedIn())
 	})
 
-	stdlib.Register(ns+".SessionRegenerate", "web", "", "Vergibt eine neue Session-ID und behält die Werte.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SessionRegenerate", "web", "", "Vergibt eine neue Session-ID und behält die Werte.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -342,11 +342,11 @@ func initWebFunctions() {
 		return valpkg.StrVal(id)
 	})
 
-	stdlib.Register(ns+".Upload", "web", "name", "Liefert die erste hochgeladene Datei als Map (name, filename, contentType, size, data).", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Upload", "web", "name", "Liefert die erste hochgeladene Datei als Map (name, filename, contentType, size, data).", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Upload: Feldname benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -363,11 +363,11 @@ func initWebFunctions() {
 		}}
 	})
 
-	stdlib.Register(ns+".UploadSave", "web", "name, dir [, filename]", "Speichert eine hochgeladene Datei und liefert den verwendeten Dateinamen.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".UploadSave", "web", "name, dir [, filename]", "Speichert eine hochgeladene Datei und liefert den verwendeten Dateinamen.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.UploadSave: Feldname und Verzeichnis benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -386,8 +386,8 @@ func initWebFunctions() {
 	// Antwort
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".SetStatus", "web", "code", "Setzt den HTTP-Statuscode der Antwort (100 bis 599).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SetStatus", "web", "code", "Setzt den HTTP-Statuscode der Antwort (100 bis 599).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -398,11 +398,11 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".SetHeader", "web", "name, value", "Setzt einen Antwort-Header.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".SetHeader", "web", "name, value", "Setzt einen Antwort-Header.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.SetHeader: Name und Wert benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -412,8 +412,8 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".SetContentType", "web", "contentType", "Setzt den Content-Type-Header der Antwort.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SetContentType", "web", "contentType", "Setzt den Content-Type-Header der Antwort.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -425,8 +425,8 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".Write", "web", "text", "Hängt Text an den Antwortinhalt an. Rückgabe: Anzahl der Bytes. Der Text wird nicht escaped.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Write", "web", "text", "Hängt Text an den Antwortinhalt an. Rückgabe: Anzahl der Bytes. Der Text wird nicht escaped.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -434,8 +434,8 @@ func initWebFunctions() {
 		return valpkg.NumVal(float64(n))
 	})
 
-	stdlib.Register(ns+".Redirect", "web", "url, [code]", "Leitet auf eine andere Adresse um (Standard 302; erlaubt 301, 302, 303, 307, 308).", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".Redirect", "web", "url, [code]", "Leitet auf eine andere Adresse um (Standard 302; erlaubt 301, 302, 303, 307, 308).", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -450,11 +450,11 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".SetCookie", "web", "name, value, [options]", "Setzt einen Antwort-Cookie. options: path, domain, maxAge, httpOnly, secure, sameSite.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".SetCookie", "web", "name, value, [options]", "Setzt einen Antwort-Cookie. options: path, domain, maxAge, httpOnly, secure, sameSite.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.SetCookie: Name und Wert benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -470,11 +470,11 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".DeleteCookie", "web", "name, [path]", "Löscht einen Cookie im Browser, indem ein bereits abgelaufener Cookie gesetzt wird.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".DeleteCookie", "web", "name, [path]", "Löscht einen Cookie im Browser, indem ein bereits abgelaufener Cookie gesetzt wird.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.DeleteCookie: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -485,7 +485,7 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".Html", "web", "text", "Ersetzt HTML-Sonderzeichen und Umlaute durch Entities (wie net.Html).", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Html", "web", "text", "Ersetzt HTML-Sonderzeichen und Umlaute durch Entities (wie net.Html).", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		return valpkg.StrVal(stdlib.CustomHtmlEscape(webArg(args, 0, "")))
 	})
 
@@ -493,8 +493,8 @@ func initWebFunctions() {
 	// Sessions
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".SessionStart", "web", "", "Startet eine Session, falls noch keine besteht, und liefert ihre ID.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SessionStart", "web", "", "Startet eine Session, falls noch keine besteht, und liefert ihre ID.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -505,19 +505,19 @@ func initWebFunctions() {
 		return valpkg.StrVal(id)
 	})
 
-	stdlib.Register(ns+".SessionID", "web", "", "Liefert die ID der laufenden Session oder einen leeren String.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SessionID", "web", "", "Liefert die ID der laufenden Session oder einen leeren String.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.StrVal(ctx.SessionID())
 	})
 
-	stdlib.Register(ns+".SessionGet", "web", "key, [default]", "Liefert einen Session-Wert.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".SessionGet", "web", "key, [default]", "Liefert einen Session-Wert.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.SessionGet: Schlüssel benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -527,11 +527,11 @@ func initWebFunctions() {
 		return valpkg.StrVal(webArg(args, 1, ""))
 	})
 
-	stdlib.Register(ns+".SessionSet", "web", "key, value", "Speichert einen Session-Wert. Startet bei Bedarf eine Session und setzt das Cookie.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".SessionSet", "web", "key, value", "Speichert einen Session-Wert. Startet bei Bedarf eine Session und setzt das Cookie.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.SessionSet: Schlüssel und Wert benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -545,27 +545,27 @@ func initWebFunctions() {
 		return valpkg.BoolVal(true)
 	})
 
-	stdlib.Register(ns+".SessionDelete", "web", "key", "Entfernt einen Session-Wert.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".SessionDelete", "web", "key", "Entfernt einen Session-Wert.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.SessionDelete: Schlüssel benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.BoolVal(webpkg.Sessions().DeleteValue(ctx.SessionID(), valpkg.ToString(args[0])))
 	})
 
-	stdlib.Register(ns+".SessionClear", "web", "", "Entfernt alle Werte der Session, behält aber die Session-ID.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SessionClear", "web", "", "Entfernt alle Werte der Session, behält aber die Session-ID.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return valpkg.BoolVal(webpkg.Sessions().Clear(ctx.SessionID()))
 	})
 
-	stdlib.Register(ns+".SessionDestroy", "web", "", "Verwirft die Session und löscht das Cookie im Browser.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".SessionDestroy", "web", "", "Verwirft die Session und löscht das Cookie im Browser.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -590,7 +590,7 @@ func initWebFunctions() {
 	// HTML und Templates
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".Render", "web", "templateText, data", "Rendert ein HTML-Template mit html/template. Dynamische Werte werden automatisch escaped.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Render", "web", "templateText, data", "Rendert ein HTML-Template mit html/template. Dynamische Werte werden automatisch escaped.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.Render: Template und Daten benötigt")
 		}
@@ -605,7 +605,7 @@ func initWebFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".RenderFile", "web", "path, data", "Rendert ein HTML-Template aus einer Datei mit html/template.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".RenderFile", "web", "path, data", "Rendert ein HTML-Template aus einer Datei mit html/template.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.RenderFile: Pfad und Daten benötigt")
 		}

@@ -183,19 +183,19 @@ func initWebFormFunctions() {
 	// Formularwerte
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".FormValues", "web", "name", "Liefert alle Werte eines Formularfelds als Array. Bei GET-Formularen werden die Query-Parameter ausgewertet.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".FormValues", "web", "name", "Liefert alle Werte eines Formularfelds als Array. Bei GET-Formularen werden die Query-Parameter ausgewertet.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.FormValues: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
 		return webStringArray(ctx.Request.FieldValues(valpkg.ToString(args[0])))
 	})
 
-	stdlib.Register(ns+".FormAllValues", "web", "", "Liefert alle Formular- und Query-Werte als Map mit je einem Array aller Werte.", func(args []valpkg.Value) valpkg.Value {
-		ctx, errVal := webContext()
+	stdlib.RegisterScoped(ns+".FormAllValues", "web", "", "Liefert alle Formular- und Query-Werte als Map mit je einem Array aller Werte.", func(execCtx any, args []valpkg.Value) valpkg.Value {
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -207,11 +207,11 @@ func initWebFormFunctions() {
 		return valpkg.Value{Kind: valpkg.KindMap, Map: out}
 	})
 
-	stdlib.Register(ns+".FormBool", "web", "name", "Liefert true, wenn ein Formularfeld einen wahren Wert enthält (Checkbox).", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".FormBool", "web", "name", "Liefert true, wenn ein Formularfeld einen wahren Wert enthält (Checkbox).", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.FormBool: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -228,11 +228,11 @@ func initWebFormFunctions() {
 	// Formularelemente
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".TextBox", "web", "name, [value], [options]", "Erzeugt ein einzeiliges Eingabefeld. Ohne value wird der aktuelle Formularwert übernommen.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".TextBox", "web", "name, [value], [options]", "Erzeugt ein einzeiliges Eingabefeld. Ohne value wird der aktuelle Formularwert übernommen.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.TextBox: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -252,11 +252,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".TextArea", "web", "name, [value], [options]", "Erzeugt ein mehrzeiliges Eingabefeld. Ohne value wird der aktuelle Formularwert übernommen.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".TextArea", "web", "name, [value], [options]", "Erzeugt ein mehrzeiliges Eingabefeld. Ohne value wird der aktuelle Formularwert übernommen.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.TextArea: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -276,11 +276,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".Hidden", "web", "name, [value], [options]", "Erzeugt ein verstecktes Eingabefeld.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Hidden", "web", "name, [value], [options]", "Erzeugt ein verstecktes Eingabefeld.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.Hidden: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -300,11 +300,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".Input", "web", "type, name, [value], [options]", "Erzeugt ein Eingabefeld eines beliebigen HTML-Typs.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Input", "web", "type, name, [value], [options]", "Erzeugt ein Eingabefeld eines beliebigen HTML-Typs.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.Input: Typ und Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -324,11 +324,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".CheckBox", "web", "name, [value], [checked], [options]", "Erzeugt eine Checkbox. Ohne checked wird der aktuelle Formularwert ausgewertet.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".CheckBox", "web", "name, [value], [checked], [options]", "Erzeugt eine Checkbox. Ohne checked wird der aktuelle Formularwert ausgewertet.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.CheckBox: Name benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -356,11 +356,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".RadioButton", "web", "name, value, [checked], [options]", "Erzeugt einen Radiobutton einer Gruppe.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".RadioButton", "web", "name, value, [checked], [options]", "Erzeugt einen Radiobutton einer Gruppe.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.RadioButton: Name und Wert benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -383,7 +383,7 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".Button", "web", "text, [options]", "Erzeugt einen Button. type ist standardmäßig submit.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Button", "web", "text, [options]", "Erzeugt einen Button. type ist standardmäßig submit.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		opts, msg := webFieldOptions(webArgAt(args, 1))
 		if msg != "" {
 			return valpkg.ErrorVal("web.Button: " + msg)
@@ -395,7 +395,7 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".Label", "web", "forID, text, [options]", "Erzeugt eine Beschriftung für ein Formularelement.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Label", "web", "forID, text, [options]", "Erzeugt eine Beschriftung für ein Formularelement.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.Label: Ziel und Text benötigt")
 		}
@@ -410,11 +410,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".ListBox", "web", "name, choices, [selected], [options]", "Erzeugt eine Auswahlliste mit Mehrfachauswahl (Standard). Ohne selected werden aktuelle Formularwerte übernommen.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".ListBox", "web", "name, choices, [selected], [options]", "Erzeugt eine Auswahlliste mit Mehrfachauswahl (Standard). Ohne selected werden aktuelle Formularwerte übernommen.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.ListBox: Name und Auswahl benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -440,11 +440,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(out)
 	})
 
-	stdlib.Register(ns+".ComboBox", "web", "name, choices, [selected], [options]", "Erzeugt eine Auswahlliste mit einfacher Auswahl. Ohne selected werden aktuelle Formularwerte übernommen.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".ComboBox", "web", "name, choices, [selected], [options]", "Erzeugt eine Auswahlliste mit einfacher Auswahl. Ohne selected werden aktuelle Formularwerte übernommen.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.ComboBox: Name und Auswahl benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -473,11 +473,11 @@ func initWebFormFunctions() {
 	// Validierung
 	// ---------------------------------------------------------------
 
-	stdlib.Register(ns+".Validate", "web", "name, rules, [label]", "Prüft einen Formularwert gegen Regeln und liefert eine Meldung oder einen leeren String.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".Validate", "web", "name, rules, [label]", "Prüft einen Formularwert gegen Regeln und liefert eine Meldung oder einen leeren String.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 2 {
 			return valpkg.ErrorVal("web.Validate: Name und Regeln benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}
@@ -495,11 +495,11 @@ func initWebFormFunctions() {
 		return valpkg.StrVal(message)
 	})
 
-	stdlib.Register(ns+".ValidateAll", "web", "rules, [labels]", "Prüft mehrere Felder. rules und labels sind Maps; Rückgabe ist eine Map mit Meldungen der ungültigen Felder.", func(args []valpkg.Value) valpkg.Value {
+	stdlib.RegisterScoped(ns+".ValidateAll", "web", "rules, [labels]", "Prüft mehrere Felder. rules und labels sind Maps; Rückgabe ist eine Map mit Meldungen der ungültigen Felder.", func(execCtx any, args []valpkg.Value) valpkg.Value {
 		if len(args) < 1 {
 			return valpkg.ErrorVal("web.ValidateAll: Regeln benötigt")
 		}
-		ctx, errVal := webContext()
+		ctx, errVal := webContext(execCtx)
 		if ctx == nil {
 			return errVal
 		}

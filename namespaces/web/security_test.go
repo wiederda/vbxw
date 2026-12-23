@@ -13,7 +13,7 @@ import (
 
 func TestWebCSRFBuiltins(t *testing.T) {
 	ctx, _ := formContext(t, "GET", "", "")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		token := callWeb(t, "CSRFToken")
 		if token.Kind != valpkg.KindStr || token.Str == "" {
 			t.Fatalf("CSRFToken = %+v", token)
@@ -33,7 +33,7 @@ func TestWebCSRFBuiltins(t *testing.T) {
 
 func TestWebLoginBuiltins(t *testing.T) {
 	ctx, _ := formContext(t, "POST", "", "")
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		if v := callWeb(t, "Login", valpkg.StrVal("anna")); v.Kind == valpkg.KindError {
 			t.Fatalf("Login: %s", v.Str)
 		}
@@ -85,7 +85,7 @@ func TestWebUploadBuiltins(t *testing.T) {
 	ctx := webpkg.NewContext(req, webpkg.NewResponse())
 
 	dir := t.TempDir()
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		meta := callWeb(t, "Upload", valpkg.StrVal("datei"))
 		if meta.Kind != valpkg.KindMap {
 			t.Fatalf("Upload = %+v", meta)

@@ -9,14 +9,26 @@ import (
 	webpkg "vbxw/web"
 )
 
-// callWeb ruft ein registriertes web.*-Builtin auf.
+// testWebContext ist der Ausführungskontext der gerade laufenden Testhilfe.
+var testWebContext *webpkg.Context
+
+// withContext führt fn mit ctx als Testkontext aus. Die Tests laufen
+// nacheinander und innerhalb von fn synchron.
+func withContext(ctx *webpkg.Context, fn func() error) error {
+	previous := testWebContext
+	testWebContext = ctx
+	defer func() { testWebContext = previous }()
+	return fn()
+}
+
+// callWeb ruft ein registriertes web.*-Builtin mit dem Testkontext auf.
 func callWeb(t *testing.T, name string, args ...valpkg.Value) valpkg.Value {
 	t.Helper()
 	info, ok := stdlib.Lookup("web." + name)
 	if !ok {
 		t.Fatalf("web.%s ist nicht registriert", name)
 	}
-	return info.Fn(args)
+	return stdlib.Invoke(info, testWebContext, args)
 }
 
 func TestWebModuleRegistration(t *testing.T) {
@@ -75,7 +87,7 @@ func TestWebRequestFunctions(t *testing.T) {
 	}
 	ctx := webpkg.NewContext(req, webpkg.NewResponse())
 
-	err := webpkg.Serve(ctx, func() error {
+	err := withContext(ctx, func() error {
 		if got := callWeb(t, "Method"); got.Str != "POST" {
 			t.Errorf("Method = %q", got.Str)
 		}
@@ -117,7 +129,7 @@ func TestWebResponseFunctions(t *testing.T) {
 	resp := webpkg.NewResponse()
 	ctx := webpkg.NewContext(webpkg.NewRequest(), resp)
 
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		if v := callWeb(t, "SetStatus", valpkg.NumVal(404)); !valpkg.ToBool(v) {
 			t.Fatalf("SetStatus: %v", v)
 		}
@@ -202,7 +214,7 @@ func TestWebSessions(t *testing.T) {
 	ctx := webpkg.NewContext(webpkg.NewRequest(), resp)
 	var id string
 
-	if err := webpkg.Serve(ctx, func() error {
+	if err := withContext(ctx, func() error {
 		if v := callWeb(t, "SessionID"); v.Str != "" {
 			t.Errorf("unerwartete Session-ID %q", v.Str)
 		}
@@ -227,7 +239,7 @@ func TestWebSessions(t *testing.T) {
 	req2 := webpkg.NewRequest()
 	req2.SetCookie(webpkg.SessionCookieName, id)
 	ctx2 := webpkg.NewContext(req2, webpkg.NewResponse())
-	if err := webpkg.Serve(ctx2, func() error {
+	if err := withContext(ctx2, func() error {
 		if v := callWeb(t, "SessionID"); v.Str != id {
 			t.Errorf("SessionID = %q, erwartet %q", v.Str, id)
 		}

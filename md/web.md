@@ -50,9 +50,9 @@ Benannte Bereiche einer Seite lassen sich als Fragment anfordern:
 diesen Bereich. Fragmente sind eigenständig und eignen sich für AJAX-
 Teilaktualisierungen; Einzelheiten stehen in `docs/VBXW.md`.
 
-Der VBX-Code wird serialisiert ausgeführt: Parallele Verbindungen werden
-angenommen, aber nacheinander verarbeitet, weil die VM nicht nebenläufig sicher
-ist.
+Jede Anfrage führt den VBX-Code in einer eigenen VM aus; bis zur Grenze
+`request.max_concurrent` laufen Anfragen parallel. Ein langsamer Netzaufruf
+blockiert andere Seitenanfragen nicht.
 
 ---
 

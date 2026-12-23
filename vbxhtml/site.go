@@ -16,18 +16,27 @@ import (
 	"time"
 
 	"vbx-core/stdlib"
-	"vbxw/internal/files"
-	"vbxw/web"
 	"vbx-core/vm"
+	"vbxw/internal/files"
+	"vbxw/netlimit"
+	"vbxw/ssrf"
+	"vbxw/web"
 )
 
 // DefaultMaxBodyBytes begrenzt den Anfragetext auf 1 MiB.
 const DefaultMaxBodyBytes int64 = 1 << 20
 
+// DefaultMaxConcurrent begrenzt die gleichzeitig ausgeführte Seitenanzahl.
+const DefaultMaxConcurrent = 64
+
 // Options steuert die Seitenverarbeitung.
 type Options struct {
 	// MaxBodyBytes begrenzt den Anfragetext. Null bedeutet 1 MiB.
 	MaxBodyBytes int64
+
+	// MaxConcurrent begrenzt die gleichzeitig ausgeführten Seitenanfragen.
+	// Null oder negativ bedeutet DefaultMaxConcurrent.
+	MaxConcurrent int
 
 	// Logger ist der Ziel-Logger. Nil bedeutet slog.Default.
 	Logger *slog.Logger
@@ -40,24 +49,44 @@ type Options struct {
 	// Methoden (POST, PUT, PATCH, DELETE). Seiten liefern den Token mit
 	// web.CSRFField() in ihrem Formular aus.
 	RequireCSRF bool
+
+	// SSRF konfiguriert den SSRF-Schutz dieser Instanz. Nil bedeutet: Schutz
+	// aktiviert mit leerer Allowlist (sichere Standardeinstellung).
+	SSRF *ssrf.Config
+
+	// NetLimit konfiguriert die Größenbegrenzung ausgehender HTTP-Antworten.
+	// Nil bedeutet: max_response_size und max_download_size jeweils 10mb.
+	NetLimit *netlimit.Config
 }
 
 // Site liefert die Dateien eines Verzeichnisses aus und verarbeitet
 // HTML-/HTM-Seiten mit eingebettetem VBX-Code.
 //
 // Seiten werden beim ersten Zugriff übersetzt und bei Änderung der Datei
-// erneut übersetzt. Die Ausführung des VBX-Codes wird serialisiert, weil die
-// VM nicht nebenläufig sicher ist; jede Anfrage erhält aber eine eigene VM
-// und damit eigene Seitenvariablen.
+// erneut übersetzt. Jede Anfrage erhält eine eigene VM mit eigenem
+// Ausführungskontext und eigenen Seitenvariablen; bis zu MaxConcurrent
+// Anfragen laufen gleichzeitig, weitere warten bis zur Freigabe eines Platzes.
 type Site struct {
 	root    *files.Root
 	logger  *slog.Logger
 	maxBody int64
 	csrf    bool
 
-	mu    sync.Mutex
-	cache map[string]*cacheEntry
+	mu     sync.Mutex
+	cache  map[string]*cacheEntry
+	sem    chan struct{}
+	policy *sitePolicy
 }
+
+// sitePolicy bündelt die VBXW-Richtlinien für den Ausführungskontext: den
+// SSRF-Schutz und die Begrenzung ausgehender HTTP-Antworten.
+type sitePolicy struct {
+	*ssrf.Policy
+	limits *netlimit.Policy
+}
+
+func (p *sitePolicy) MaxResponseSize() int64 { return p.limits.MaxResponseSize() }
+func (p *sitePolicy) MaxDownloadSize() int64 { return p.limits.MaxDownloadSize() }
 
 type cacheEntry struct {
 	page *page
@@ -110,12 +139,35 @@ func New(dir string, opts Options) (*Site, error) {
 	if opts.SessionTTL > 0 {
 		web.SetSessionTimeout(opts.SessionTTL)
 	}
+	if opts.MaxConcurrent <= 0 {
+		opts.MaxConcurrent = DefaultMaxConcurrent
+	}
+	ssrfCfg := ssrf.DefaultConfig()
+	if opts.SSRF != nil {
+		ssrfCfg = *opts.SSRF
+	}
+	ssrfPolicy, err := ssrf.NewPolicy(ssrfCfg, opts.Logger)
+	if err != nil {
+		return nil, fmt.Errorf("security.ssrf: %w", err)
+	}
+	ssrfPolicy.LogStartup()
+
+	netLimitCfg := netlimit.DefaultConfig()
+	if opts.NetLimit != nil {
+		netLimitCfg = *opts.NetLimit
+	}
+	limits, err := netlimit.NewPolicy(netLimitCfg)
+	if err != nil {
+		return nil, fmt.Errorf("security.net: %w", err)
+	}
 	return &Site{
 		root:    root,
 		logger:  opts.Logger,
 		maxBody: opts.MaxBodyBytes,
 		csrf:    opts.RequireCSRF,
 		cache:   make(map[string]*cacheEntry),
+		sem:     make(chan struct{}, opts.MaxConcurrent),
+		policy:  &sitePolicy{Policy: ssrfPolicy, limits: limits},
 	}, nil
 }
 
@@ -211,6 +263,7 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 	resp := web.NewResponse()
 	ctx := web.NewContext(req, resp)
 	ctx.Secure = req.Secure
+	ctx.SetNetworkPolicy(s.policy)
 
 	// Der CSRF-Token wird vor dem Laden und Ausführen der Seite geprüft.
 	// Eine abgelehnte Anfrage darf weder Seiten-Code ausführen noch
@@ -246,12 +299,19 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 		logger: s.logger,
 		page:   s.relative(file),
 	}
-	err = web.Serve(ctx, func() error {
+	machine.SetExecContext(ctx)
+	s.sem <- struct{}{}
+	err = func() error {
+		defer func() { <-s.sem }()
 		return machine.Run(current.chunk)
-	})
+	}()
 	if err != nil {
 		s.reportRuntimeError(req, file, current, err, secrets)
-		return errorResponse(500, "interner Fehler"), nil
+		status := ssrf.StatusCodeFromMessage(err.Error())
+		if status == 0 {
+			status = http.StatusInternalServerError
+		}
+		return errorResponse(status, runtimeErrorMessage(status)), nil
 	}
 	if channel := secrets.responseLeak(resp); channel != "" {
 		// Die Antwort ist vollständig gepuffert und wurde noch nicht
@@ -389,11 +449,24 @@ func (s *Site) retire(entry *cacheEntry) {
 // closeEntry gibt den ausführbaren Speicher einer Seite frei. Der Aufruf
 // erfolgt unter Site.mu und nur, wenn keine Anfrage mehr zugreift.
 func (s *Site) closeEntry(entry *cacheEntry) {
-	if entry.page != nil && entry.page.prog != nil {
-		entry.page.prog.Close()
-		entry.page.prog = nil
-	}
+	closePage(entry.page)
 	entry.page = nil
+}
+
+// closePage gibt die JIT-Programme einer Seite und ihrer Fragmente frei.
+// Der Aufruf erfolgt unter Site.mu und nur, wenn keine Anfrage mehr zugreift.
+func closePage(p *page) {
+	if p == nil {
+		return
+	}
+	for _, fragment := range p.fragments {
+		closePage(fragment)
+	}
+	p.fragments = nil
+	if p.prog != nil {
+		p.prog.Close()
+		p.prog = nil
+	}
 }
 
 // reportRuntimeError protokolliert einen Laufzeitfehler mit Seitenzeile.
@@ -460,6 +533,21 @@ func requestFromHTTP(r *http.Request, maxBody int64) (*web.Request, error) {
 	req.Secure = r.TLS != nil
 	req.Cookies = web.ParseCookieHeader(r.Header.Get("Cookie"))
 	return req, nil
+}
+
+// runtimeErrorMessage liefert eine knappe, sichere Meldung passend zum
+// Fehlerstatus einer ausgehenden Netzwerkoperation.
+func runtimeErrorMessage(status int) string {
+	switch status {
+	case http.StatusForbidden:
+		return "Zugriff blockiert"
+	case http.StatusBadGateway:
+		return "Netzwerkfehler"
+	case http.StatusGatewayTimeout:
+		return "Zeitüberschreitung"
+	default:
+		return "interner Fehler"
+	}
 }
 
 // errorResponse erstellt eine einheitliche, detailarme Fehlerantwort.

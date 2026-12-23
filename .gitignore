@@ -2,6 +2,7 @@
 /secrets/
 /tls/
 /data/
+/Aufträge/
 logs/
 *.log
 *.json

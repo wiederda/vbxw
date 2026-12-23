@@ -8,20 +8,19 @@
 // unabhängig.
 //
 // Die VBX-Funktionen des Moduls `web` registriert vbxw/namespaces/web; sie
-// arbeiten auf dem jeweils aktuellen Context.
+// erhalten den Context explizit über den Ausführungskontext der VM.
 package web
 
 import (
 	"bytes"
 	"html/template"
 	"os"
-	"sync"
 	"time"
 )
 
-// Context bündelt die Daten genau einer Anfrage. Ein Context wird vom
-// Hostprogramm erzeugt und über Serve für die Dauer der Verarbeitung
-// bereitgestellt.
+// Context bündelt die Daten genau einer Anfrage. Das Hostprogramm erzeugt
+// für jede Anfrage einen eigenen Context und bindet ihn über
+// VM.SetExecContext an die ausführende VM.
 type Context struct {
 	Request  *Request
 	Response *Response
@@ -30,7 +29,8 @@ type Context struct {
 	// Session-Cookies erhalten dann das Secure-Flag.
 	Secure bool
 
-	sessionID string
+	sessionID     string
+	networkPolicy any
 }
 
 // NewContext erzeugt einen Context aus Anfrage und Antwort.
@@ -44,46 +44,22 @@ func NewContext(req *Request, resp *Response) *Context {
 	return &Context{Request: req, Response: resp}
 }
 
-var (
-	// serveMu serialisiert die Verarbeitung: Der VBX-Code läuft immer nur in
-	// einer Anfrage gleichzeitig.
-	serveMu sync.Mutex
-	// stateMu schützt den Zeiger auf den aktuellen Context. Er wird nur
-	// kurz gehalten, damit web.*-Funktionen während der Verarbeitung lesen
-	// können.
-	stateMu sync.Mutex
-	current *Context
-)
-
-// Serve führt fn mit ctx als aktuellem Context aus und stellt den vorherigen
-// Zustand anschließend wieder her.
-//
-// Die Ausführung wird serialisiert: Ein Prozess verarbeitet immer nur eine
-// Anfrage im VBX-Code. Das entspricht der VM, die nicht nebenläufig sicher ist.
-// Parallele HTTP-Verbindungen warten entsprechend.
-func Serve(ctx *Context, fn func() error) error {
-	serveMu.Lock()
-	defer serveMu.Unlock()
-
-	stateMu.Lock()
-	previous := current
-	current = ctx
-	stateMu.Unlock()
-
-	defer func() {
-		stateMu.Lock()
-		current = previous
-		stateMu.Unlock()
-	}()
-	return fn()
+// SetNetworkPolicy bindet eine optionale Netzwerkrichtlinie (z. B. den
+// SSRF-Schutz von VBXW) an den Ausführungskontext dieser Anfrage.
+func (c *Context) SetNetworkPolicy(policy any) {
+	if c == nil {
+		return
+	}
+	c.networkPolicy = policy
 }
 
-// Current liefert den Context der laufenden Anfrage oder nil außerhalb eines
-// Webserver-Aufrufs.
-func Current() *Context {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-	return current
+// NetworkPolicy liefert die an diesen Ausführungskontext gebundene
+// Netzwerkrichtlinie oder nil.
+func (c *Context) NetworkPolicy() any {
+	if c == nil {
+		return nil
+	}
+	return c.networkPolicy
 }
 
 // SessionID liefert die Session-ID aus dem Anfrage-Cookie, sofern die Session

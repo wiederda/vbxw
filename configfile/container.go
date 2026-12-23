@@ -26,6 +26,8 @@ const (
 	EnvLogLevel   = "VBXW_LOG_LEVEL"
 	EnvLogTarget  = "VBXW_LOG_TARGET"
 
+	EnvRequestMaxConcurrent = "VBXW_REQUEST_MAX_CONCURRENT"
+
 	EnvFastCGINetwork    = "VBXW_FASTCGI_NETWORK"
 	EnvFastCGIAddress    = "VBXW_FASTCGI_ADDRESS"
 	EnvFastCGISocketMode = "VBXW_FASTCGI_SOCKET_MODE"
@@ -111,6 +113,12 @@ func LoadContainer() (*File, error) {
 		return nil, err
 	}
 
+	maxConcurrent, err := envPositiveInt(EnvRequestMaxConcurrent, defaultMaxConcurrent)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Request.MaxConcurrent = maxConcurrent
+
 	fastcgiNetwork := strings.ToLower(strings.TrimSpace(envOrDefault(EnvFastCGINetwork, defaultContainerFastCGINetwork)))
 	cfg.FastCGI.Network = fastcgiNetwork
 	switch fastcgiNetwork {
@@ -179,6 +187,21 @@ func envPort(name string, fallback int) (int, error) {
 	}
 	if value < 0 || value > 65535 {
 		return 0, fmt.Errorf("%s %d liegt außerhalb von 1 bis 65535", name, value)
+	}
+	return value, nil
+}
+
+func envPositiveInt(name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s %q ist keine ganze Zahl", name, raw)
+	}
+	if value <= 0 {
+		return 0, fmt.Errorf("%s %d muss größer als 0 sein", name, value)
 	}
 	return value, nil
 }

@@ -26,9 +26,9 @@ import (
 	"vbx-core/bytecode"
 	"vbx-core/jit"
 	"vbx-core/value"
+	"vbx-core/vm"
 	_ "vbxw/namespaces/web"
 	webpkg "vbxw/web"
-	"vbx-core/vm"
 )
 
 // Version wird beim Build per -ldflags "-X main.Version=..." gesetzt.
@@ -55,6 +55,7 @@ Optionen:
   -static <verzeichnis>  Dateien aus diesem Verzeichnis zuerst ausliefern
   -session-timeout <d>   Lebensdauer von Sessions (Standard 30m)
   -max-body <bytes>      Maximale Größe des Anfragetexts (Standard 1048576)
+  -max-concurrent <n>    Gleichzeitig ausgeführte Anfragen (Standard 64)
   -shutdown <d>          Frist für das geordnete Beenden (Standard 10s)
   -version               Version anzeigen
 
@@ -64,9 +65,12 @@ Hinweise:
   - Optionale Prozeduren OnWebStart und OnWebStop werden beim Start
     beziehungsweise beim Beenden aufgerufen. OnStart/OnStop gehören zu VBXD
     und werden nicht verwendet.
-  - Der VBX-Code wird serialisiert ausgeführt: Parallele Anfragen warten,
-    bis die laufende Anfrage fertig ist.`, Version)
+  - Anfragen werden parallel in eigenen VMs ausgeführt; höchstens
+    -max-concurrent Anfragen laufen gleichzeitig.`, Version)
 }
+
+// defaultMaxConcurrent begrenzt die gleichzeitig ausgeführten Anfragen.
+const defaultMaxConcurrent = 64
 
 // app bündelt VM und Konfiguration des Webservers.
 type app struct {
@@ -74,18 +78,20 @@ type app struct {
 	handler string
 	static  string
 	maxBody int64
+	sem     chan struct{}
 	logger  *log.Logger
 }
 
 func main() {
 	var (
-		addr        string
-		handler     string
-		static      string
-		sessionTTL  time.Duration
-		maxBody     int64
-		shutdownTTL time.Duration
-		showVersion bool
+		addr          string
+		handler       string
+		static        string
+		sessionTTL    time.Duration
+		maxBody       int64
+		maxConcurrent int
+		shutdownTTL   time.Duration
+		showVersion   bool
 	)
 
 	flag.StringVar(&addr, "addr", "127.0.0.1:8080", "Bind-Adresse")
@@ -93,6 +99,7 @@ func main() {
 	flag.StringVar(&static, "static", "", "Verzeichnis für statische Dateien")
 	flag.DurationVar(&sessionTTL, "session-timeout", webpkg.DefaultSessionTTL, "Lebensdauer von Sessions")
 	flag.Int64Var(&maxBody, "max-body", 1<<20, "Maximale Größe des Anfragetexts in Bytes")
+	flag.IntVar(&maxConcurrent, "max-concurrent", defaultMaxConcurrent, "Gleichzeitig ausgeführte Anfragen")
 	flag.DurationVar(&shutdownTTL, "shutdown", 10*time.Second, "Frist für das geordnete Beenden")
 	flag.BoolVar(&showVersion, "version", false, "Version anzeigen")
 	flag.Usage = func() { fmt.Fprintln(os.Stderr, usage()) }
@@ -114,6 +121,9 @@ func main() {
 	}
 	if maxBody <= 0 {
 		maxBody = 1 << 20
+	}
+	if maxConcurrent <= 0 {
+		maxConcurrent = defaultMaxConcurrent
 	}
 	if sessionTTL > 0 {
 		webpkg.SetSessionTimeout(sessionTTL)
@@ -143,7 +153,14 @@ func main() {
 		}
 	}
 
-	a := &app{vm: machine, handler: handler, static: static, maxBody: maxBody, logger: logger}
+	a := &app{
+		vm:      machine,
+		handler: handler,
+		static:  static,
+		maxBody: maxBody,
+		sem:     make(chan struct{}, maxConcurrent),
+		logger:  logger,
+	}
 
 	var staticDir string
 	if a.static != "" {
@@ -261,11 +278,15 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx.Secure = req.Secure
 
 	var result value.Value
-	err = webpkg.Serve(ctx, func() error {
+	caller := a.vm.NewCaller()
+	caller.SetExecContext(ctx)
+	a.sem <- struct{}{}
+	err = func() error {
+		defer func() { <-a.sem }()
 		var callErr error
-		result, callErr = a.vm.CallProc(a.handler, nil)
+		result, callErr = caller.CallProc(a.handler, nil)
 		return callErr
-	})
+	}()
 	if err != nil {
 		a.logger.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 		http.Error(w, "interner Fehler", http.StatusInternalServerError)
