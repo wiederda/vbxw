@@ -247,6 +247,7 @@ func startServer(ctx context.Context, cfg *configfile.File, logger *slog.Logger)
 	if err != nil {
 		return err
 	}
+	defer site.Close()
 
 	listeners := cfg.Listeners()
 	servers := make([]*vbxw.Server, 0, len(listeners))

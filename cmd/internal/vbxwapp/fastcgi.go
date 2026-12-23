@@ -47,6 +47,7 @@ func RunFastCGI(ctx context.Context, cfg *configfile.File, logger *slog.Logger) 
 	if err != nil {
 		return err
 	}
+	defer site.Close()
 	listener, err := FastCGIListener(cfg)
 	if err != nil {
 		return err

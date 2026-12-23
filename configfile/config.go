@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -53,6 +54,7 @@ type File struct {
 	Shutdown ShutdownConfig `json:"shutdown"`
 	Logging  LoggingConfig  `json:"logging"`
 	FastCGI  FastCGIConfig  `json:"fastcgi"`
+	Preload  PreloadConfig  `json:"preload"`
 
 	// Path ist der absolute Pfad der geladenen Datei.
 	Path string `json:"-"`
@@ -143,6 +145,16 @@ type LoggingConfig struct {
 	Rotation *logging.Rotation `json:"rotation,omitempty"`
 }
 
+// PreloadConfig steuert das optionale Vorladen des Übersetzungscaches. Es
+// werden nur Übersetzungen erstellt; VBX-Code wird dabei nicht ausgeführt.
+// Patterns sind Glob-Muster relativ zum Dokumentenverzeichnis. Ohne Angabe
+// von Patterns werden bei aktiviertem Preloading *.html und *.htm im
+// Wurzelverzeichnis vorgeladen.
+type PreloadConfig struct {
+	Enabled  bool     `json:"enabled"`
+	Patterns []string `json:"patterns,omitempty"`
+}
+
 // FastCGIConfig beschreibt den FastCGI-Endpunkt. Sicherheitsstandard ist ein
 // Unix-Domain-Socket bzw. auf Windows ein TCP-Listener ausschließlich an
 // Loopback. Eine öffentliche Bind-Adresse ist nicht zulässig.
@@ -213,6 +225,7 @@ func Default() File {
 		Shutdown: ShutdownConfig{Timeout: defaultShutdown.String()},
 		Logging:  LoggingConfig{Level: defaultLogLevel},
 		FastCGI:  defaultFastCGI(),
+		Preload:  PreloadConfig{Enabled: false},
 	}
 }
 
@@ -382,6 +395,38 @@ func (f *File) Validate() error {
 	}
 	if err := f.validateFastCGI(); err != nil {
 		return err
+	}
+	if err := f.validatePreload(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (f *File) validatePreload() error {
+	if !f.Preload.Enabled {
+		return nil
+	}
+	if len(f.Preload.Patterns) == 0 {
+		f.Preload.Patterns = []string{"*.html", "*.htm"}
+		return nil
+	}
+	for i, raw := range f.Preload.Patterns {
+		pattern := strings.TrimSpace(raw)
+		if pattern == "" {
+			return fmt.Errorf("preload.patterns[%d] darf nicht leer sein", i)
+		}
+		portable := strings.ReplaceAll(pattern, `\`, "/")
+		if filepath.IsAbs(pattern) || strings.HasPrefix(portable, "/") || filepath.VolumeName(pattern) != "" {
+			return fmt.Errorf("preload.patterns[%d] %q: absolute Pfade sind nicht erlaubt", i, raw)
+		}
+		clean := path.Clean(portable)
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+			return fmt.Errorf("preload.patterns[%d] %q liegt außerhalb des Dokumentenverzeichnisses", i, raw)
+		}
+		if _, err := path.Match(clean, "x"); err != nil {
+			return fmt.Errorf("preload.patterns[%d] %q: %w", i, raw, err)
+		}
+		f.Preload.Patterns[i] = portable
 	}
 	return nil
 }

@@ -57,6 +57,14 @@ type Options struct {
 	// NetLimit konfiguriert die Größenbegrenzung ausgehender HTTP-Antworten.
 	// Nil bedeutet: max_response_size und max_download_size jeweils 10mb.
 	NetLimit *netlimit.Config
+
+	// Preload nennt optionale HTML-/HTM-Dateien oder Globs relativ zum
+	// Dokumentenverzeichnis, die beim Start im Hintergrund übersetzt werden.
+	// Es wird dabei kein VBX-Code ausgeführt.
+	Preload []string
+
+	// compilePage ist ein interner Testhaken für die Übersetzung.
+	compilePage func(name, src string, resolve includeResolver) (*page, error)
 }
 
 // Site liefert die Dateien eines Verzeichnisses aus und verarbeitet
@@ -72,10 +80,18 @@ type Site struct {
 	maxBody int64
 	csrf    bool
 
-	mu     sync.Mutex
-	cache  map[string]*cacheEntry
-	sem    chan struct{}
-	policy *sitePolicy
+	// mu schützt cache, flights und closed sowie die Referenzzählung der
+	// cacheEntry-Objekte. Lesen und Übersetzen erfolgt außerhalb von mu.
+	mu      sync.Mutex
+	cache   map[string]*cacheEntry
+	flights map[string]*compileFlight
+	closed  bool
+	sem     chan struct{}
+	policy  *sitePolicy
+
+	compile         func(name, src string, resolve includeResolver) (*page, error)
+	preloadPatterns []string
+	preloadDone     chan struct{}
 }
 
 // sitePolicy bündelt die VBXW-Richtlinien für den Ausführungskontext: den
@@ -87,42 +103,6 @@ type sitePolicy struct {
 
 func (p *sitePolicy) MaxResponseSize() int64 { return p.limits.MaxResponseSize() }
 func (p *sitePolicy) MaxDownloadSize() int64 { return p.limits.MaxDownloadSize() }
-
-type cacheEntry struct {
-	page *page
-	err  error
-
-	// deps bildet alle gelesenen Dateien (Seite und Includes) auf ihren
-	// Stand ab. Ändert sich eine davon, wird die Seite neu übersetzt.
-	deps map[string]depStamp
-
-	// refs zählt laufende Anfragen, die diese Fassung verwenden. Eine
-	// ersetzte Fassung gibt ihren JIT-Speicher erst frei, wenn keine Anfrage
-	// mehr darauf zugreift. Alle Felder werden über Site.mu geschützt.
-	refs    int
-	retired bool
-}
-
-// depStamp beschreibt den Zustand einer Abhängigkeit. exists=false merkt sich
-// eine fehlende Datei, damit die Seite neu übersetzt wird, sobald sie
-// auftaucht.
-type depStamp struct {
-	exists  bool
-	modTime time.Time
-	size    int64
-}
-
-func stampOf(file string) depStamp {
-	info, err := os.Stat(file)
-	if err != nil {
-		return depStamp{}
-	}
-	return depStamp{exists: true, modTime: info.ModTime(), size: info.Size()}
-}
-
-func (d depStamp) equal(other depStamp) bool {
-	return d.exists == other.exists && d.size == other.size && d.modTime.Equal(other.modTime)
-}
 
 // New prüft das Verzeichnis und erzeugt den Dateidienst.
 func New(dir string, opts Options) (*Site, error) {
@@ -160,15 +140,34 @@ func New(dir string, opts Options) (*Site, error) {
 	if err != nil {
 		return nil, fmt.Errorf("security.net: %w", err)
 	}
-	return &Site{
-		root:    root,
-		logger:  opts.Logger,
-		maxBody: opts.MaxBodyBytes,
-		csrf:    opts.RequireCSRF,
-		cache:   make(map[string]*cacheEntry),
-		sem:     make(chan struct{}, opts.MaxConcurrent),
-		policy:  &sitePolicy{Policy: ssrfPolicy, limits: limits},
-	}, nil
+	compile := opts.compilePage
+	if compile == nil {
+		compile = compilePageWithResolver
+	}
+	site := &Site{
+		root:            root,
+		logger:          opts.Logger,
+		maxBody:         opts.MaxBodyBytes,
+		csrf:            opts.RequireCSRF,
+		cache:           make(map[string]*cacheEntry),
+		flights:         make(map[string]*compileFlight),
+		sem:             make(chan struct{}, opts.MaxConcurrent),
+		policy:          &sitePolicy{Policy: ssrfPolicy, limits: limits},
+		compile:         compile,
+		preloadPatterns: append([]string(nil), opts.Preload...),
+		preloadDone:     make(chan struct{}),
+	}
+	if len(site.preloadPatterns) == 0 {
+		close(site.preloadDone)
+	} else {
+		go func() {
+			defer close(site.preloadDone)
+			if err := site.preload(); err != nil && !errors.Is(err, errCacheClosed) {
+				site.logger.Error("Übersetzungscache vorladen fehlgeschlagen", "err", err)
+			}
+		}()
+	}
+	return site, nil
 }
 
 // Root liefert das freigegebene Verzeichnis.
@@ -326,53 +325,6 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 	return resp, nil
 }
 
-// load liefert die aktuelle Fassung einer Seite und hält sie für die Dauer
-// der Anfrage fest. Hat sich die Datei geändert, wird neu übersetzt.
-func (s *Site) load(file string) (*cacheEntry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if entry, ok := s.cache[file]; ok && entry.valid() {
-		entry.refs++
-		return entry, entry.err
-	}
-
-	data, readErr := os.ReadFile(file)
-	deps := map[string]depStamp{file: stampOf(file)}
-	var (
-		compiled   *page
-		compileErr error
-	)
-	if readErr != nil {
-		compileErr = readErr
-	} else {
-		compiled, compileErr = compilePageWithResolver(file, string(data), s.includeResolver(deps))
-	}
-	entry := &cacheEntry{
-		page: compiled,
-		err:  compileErr,
-		deps: deps,
-		refs: 1,
-	}
-	if previous, ok := s.cache[file]; ok {
-		s.retire(previous)
-	}
-	s.cache[file] = entry
-	return entry, compileErr
-}
-
-// valid meldet, ob Seite und alle eingebundenen Dateien unverändert sind.
-func (e *cacheEntry) valid() bool {
-	if e == nil || len(e.deps) == 0 {
-		return false
-	}
-	for file, stamp := range e.deps {
-		if !stamp.equal(stampOf(file)) {
-			return false
-		}
-	}
-	return true
-}
-
 // includeResolver löst vbx:include-Angaben relativ zur einbindenden Datei auf.
 // Nur HTML-/HTM-Dateien innerhalb des Dokumentenverzeichnisses sind zulässig.
 // Jede gelesene Datei wird für die Cache-Prüfung festgehalten.
@@ -400,9 +352,9 @@ func (s *Site) includeResolver(deps map[string]depStamp) includeResolver {
 		}
 
 		joined := filepath.Join(filepath.Dir(fromFile), filepath.FromSlash(clean))
-		deps[joined] = stampOf(joined)
 		info, err := os.Stat(joined)
 		if err != nil {
+			deps[joined] = depStamp{}
 			return includeFile{}, fmt.Errorf("vbx:include %q: Datei nicht gefunden", target)
 		}
 		if info.IsDir() {
@@ -412,60 +364,15 @@ func (s *Site) includeResolver(deps map[string]depStamp) includeResolver {
 		if !ok {
 			return includeFile{}, fmt.Errorf("vbx:include %q liegt außerhalb des Dokumentenverzeichnisses", target)
 		}
-		deps[real] = stampOf(real)
 		data, err := os.ReadFile(real)
 		if err != nil {
+			deps[real] = depStamp{}
 			return includeFile{}, fmt.Errorf("vbx:include %q: %w", target, err)
 		}
+		stamp := stampBytes(data, info.ModTime())
+		deps[joined] = stamp
+		deps[real] = stamp
 		return includeFile{path: real, name: s.relative(real), data: data}, nil
-	}
-}
-
-// release gibt eine von load gehaltene Fassung wieder frei.
-func (s *Site) release(entry *cacheEntry) {
-	if entry == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry.refs--
-	if entry.refs <= 0 && entry.retired {
-		s.closeEntry(entry)
-	}
-}
-
-// retire kennzeichnet eine ersetzte Fassung. Der JIT-Speicher wird erst
-// freigegeben, wenn keine Anfrage mehr darauf zugreift.
-func (s *Site) retire(entry *cacheEntry) {
-	if entry == nil || entry.retired {
-		return
-	}
-	entry.retired = true
-	if entry.refs <= 0 {
-		s.closeEntry(entry)
-	}
-}
-
-// closeEntry gibt den ausführbaren Speicher einer Seite frei. Der Aufruf
-// erfolgt unter Site.mu und nur, wenn keine Anfrage mehr zugreift.
-func (s *Site) closeEntry(entry *cacheEntry) {
-	closePage(entry.page)
-	entry.page = nil
-}
-
-// closePage gibt die JIT-Programme einer Seite und ihrer Fragmente frei.
-// Der Aufruf erfolgt unter Site.mu und nur, wenn keine Anfrage mehr zugreift.
-func closePage(p *page) {
-	if p == nil {
-		return
-	}
-	for _, fragment := range p.fragments {
-		closePage(fragment)
-	}
-	p.fragments = nil
-	if p.prog != nil {
-		p.prog.Close()
-		p.prog = nil
 	}
 }
 
