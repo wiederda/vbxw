@@ -18,14 +18,14 @@ services:
     command: ["/usr/local/bin/vbxw-fcgi"]
     environment:
       VBXW_CONTAINER: "1"
-      VBXW_WEBROOT: "/var/www/vbxw"
+      VBXW_WEBROOT: "/var/html/vbxw/www"
       VBXW_FASTCGI_NETWORK: "unix"
       VBXW_FASTCGI_ADDRESS: "/run/vbxw/fastcgi.sock"
       VBXW_FASTCGI_SOCKET_MODE: "0660"
       VBXW_LOG_LEVEL: "info"
       VBXW_LOG_TARGET: "stdout"
     volumes:
-      - ../www:/var/www/vbxw:ro
+      - ../www:/var/html/vbxw/www:ro
       - fastcgi-socket:/run/vbxw
     read_only: true
     tmpfs:
@@ -53,7 +53,7 @@ services:
     ports:
       - "9080:8080"
     volumes:
-      - ../www:/var/www/vbxw:ro
+      - ../www:/var/html/vbxw/www:ro
       - fastcgi-socket:/run/vbxw:ro
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     read_only: true

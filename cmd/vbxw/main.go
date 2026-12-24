@@ -243,6 +243,12 @@ func healthHandler() http.Handler {
 // startServer baut Seitenverarbeitung und alle konfigurierten HTTP-/HTTPS-
 // Listener auf. Der Health-Endpunkt steht nur im Containerbetrieb bereit.
 func startServer(ctx context.Context, cfg *configfile.File, logger *slog.Logger) error {
+	accessLogger, accessCloser, err := vbxwapp.AccessLogger(cfg)
+	if err != nil {
+		return err
+	}
+	defer accessCloser.Close()
+
 	site, err := vbxwapp.NewSite(cfg, logger)
 	if err != nil {
 		return err
@@ -266,7 +272,7 @@ func startServer(ctx context.Context, cfg *configfile.File, logger *slog.Logger)
 		if err != nil {
 			return fmt.Errorf("Serverkonfiguration %s: %w", listener.Addr, err)
 		}
-		server.Use(vbxw.LogRequests(logger))
+		server.Use(vbxw.LogRequests(accessLogger))
 		if cfg.Container {
 			server.Router().Get("/healthz", healthHandler())
 		}

@@ -63,6 +63,19 @@ type Options struct {
 	// Es wird dabei kein VBX-Code ausgeführt.
 	Preload []string
 
+	// ErrorsDir nennt das websitebezogene Fehlerseitenverzeichnis. Ein
+	// relativer Pfad bezieht sich auf das Dokumentenverzeichnis. Ohne Angabe
+	// wird bei einem Dokumentenverzeichnis "www" das Geschwisterverzeichnis
+	// "errors" verwendet, ansonsten "<root>/errors". Standardfehlerseiten
+	// werden dort nicht automatisch abgelegt.
+	ErrorsDir string
+
+	// GlobalErrorsDir nennt das globale Fehlerseitenverzeichnis der
+	// VBXW-Installation. Ohne Angabe wird "errors" neben der ausführbaren
+	// Datei verwendet; fehlende Standardseiten werden beim Start dorthin
+	// entpackt. Websitebezogene Fehlerseiten haben Vorrang.
+	GlobalErrorsDir string
+
 	// compilePage ist ein interner Testhaken für die Übersetzung.
 	compilePage func(name, src string, resolve includeResolver) (*page, error)
 }
@@ -75,10 +88,16 @@ type Options struct {
 // Ausführungskontext und eigenen Seitenvariablen; bis zu MaxConcurrent
 // Anfragen laufen gleichzeitig, weitere warten bis zur Freigabe eines Platzes.
 type Site struct {
-	root    *files.Root
-	logger  *slog.Logger
-	maxBody int64
-	csrf    bool
+	root               *files.Root
+	errorRoot          *files.Root
+	globalErrorRoot    *files.Root
+	errorsDir          string
+	globalErrorsDir    string
+	websiteErrorPrefix string
+	globalErrorPrefix  string
+	logger             *slog.Logger
+	maxBody            int64
+	csrf               bool
 
 	// mu schützt cache, flights und closed sowie die Referenzzählung der
 	// cacheEntry-Objekte. Lesen und Übersetzen erfolgt außerhalb von mu.
@@ -144,18 +163,26 @@ func New(dir string, opts Options) (*Site, error) {
 	if compile == nil {
 		compile = compilePageWithResolver
 	}
+	errorsDir := resolveErrorsDir(root.Dir(), opts.ErrorsDir)
+	globalErrorsDir := resolveGlobalErrorsDir(opts.GlobalErrorsDir)
 	site := &Site{
-		root:            root,
-		logger:          opts.Logger,
-		maxBody:         opts.MaxBodyBytes,
-		csrf:            opts.RequireCSRF,
-		cache:           make(map[string]*cacheEntry),
-		flights:         make(map[string]*compileFlight),
-		sem:             make(chan struct{}, opts.MaxConcurrent),
-		policy:          &sitePolicy{Policy: ssrfPolicy, limits: limits},
-		compile:         compile,
-		preloadPatterns: append([]string(nil), opts.Preload...),
-		preloadDone:     make(chan struct{}),
+		root:               root,
+		errorRoot:          openWebsiteErrorPages(errorsDir, "Fehlerverzeichnis", opts.Logger),
+		globalErrorRoot:    prepareGlobalErrorPages(globalErrorsDir, "Globales Fehlerverzeichnis", opts.Logger),
+		errorsDir:          errorsDir,
+		globalErrorsDir:    globalErrorsDir,
+		websiteErrorPrefix: websiteErrorPrefix(root.Dir(), errorsDir),
+		globalErrorPrefix:  websiteErrorPrefix(root.Dir(), globalErrorsDir),
+		logger:             opts.Logger,
+		maxBody:            opts.MaxBodyBytes,
+		csrf:               opts.RequireCSRF,
+		cache:              make(map[string]*cacheEntry),
+		flights:            make(map[string]*compileFlight),
+		sem:                make(chan struct{}, opts.MaxConcurrent),
+		policy:             &sitePolicy{Policy: ssrfPolicy, limits: limits},
+		compile:            compile,
+		preloadPatterns:    append([]string(nil), opts.Preload...),
+		preloadDone:        make(chan struct{}),
 	}
 	if len(site.preloadPatterns) == 0 {
 		close(site.preloadDone)
@@ -173,22 +200,38 @@ func New(dir string, opts Options) (*Site, error) {
 // Root liefert das freigegebene Verzeichnis.
 func (s *Site) Root() string { return s.root.Dir() }
 
+// ErrorsDir liefert das aufgelöste websitebezogene Fehlerseitenverzeichnis.
+func (s *Site) ErrorsDir() string {
+	if s == nil {
+		return ""
+	}
+	return s.errorsDir
+}
+
+// GlobalErrorsDir liefert das aufgelöste globale Fehlerseitenverzeichnis.
+func (s *Site) GlobalErrorsDir() string {
+	if s == nil {
+		return ""
+	}
+	return s.globalErrorsDir
+}
+
 // ServeHTTP liefert statische Dateien aus und delegiert dynamische Seiten an
 // Handle. Die Methode bleibt als net/http-Kompatibilitätsschnittstelle
 // erhalten.
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	file, ok := s.root.Resolve(r.URL.Path)
-	if !ok {
-		http.NotFound(w, r)
+	if !ok || s.isWebsiteErrorPath(r.URL.Path, file) {
+		writeResponse(w, r, s.errorResponse(http.StatusNotFound))
 		return
 	}
 	if isPage(file) {
 		req, err := requestFromHTTP(r, s.maxBody)
 		if err != nil {
 			if errors.Is(err, errBodyTooLarge) {
-				http.Error(w, "Anfragetext zu groß", http.StatusRequestEntityTooLarge)
+				writeResponse(w, r, s.errorResponse(http.StatusRequestEntityTooLarge))
 			} else {
-				http.Error(w, "Anfragetext nicht lesbar", http.StatusBadRequest)
+				writeResponse(w, r, s.errorResponse(http.StatusBadRequest))
 			}
 			return
 		}
@@ -197,19 +240,20 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "Methode nicht erlaubt", http.StatusMethodNotAllowed)
+		resp := s.errorResponse(http.StatusMethodNotAllowed)
+		resp.SetHeader("Allow", "GET, HEAD")
+		writeResponse(w, r, resp)
 		return
 	}
 	f, err := os.Open(file)
 	if err != nil {
-		http.NotFound(w, r)
+		writeResponse(w, r, s.errorResponse(http.StatusNotFound))
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || info.IsDir() {
-		http.NotFound(w, r)
+		writeResponse(w, r, s.errorResponse(http.StatusNotFound))
 		return
 	}
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
@@ -231,28 +275,28 @@ func isPage(file string) bool {
 // trotzdem direkt verwendet werden.
 func (s *Site) Handle(req *web.Request) (*web.Response, error) {
 	if s == nil || s.root == nil {
-		return errorResponse(500, "interner Fehler"), errors.New("vbxhtml: Site nicht initialisiert")
+		return statusOnlyErrorResponse(http.StatusInternalServerError), errors.New("vbxhtml: Site nicht initialisiert")
 	}
 	if req == nil {
-		return errorResponse(400, "ungültige Anfrage"), nil
+		return s.errorResponse(http.StatusBadRequest), nil
 	}
 	if int64(len(req.Body)) > s.maxBody {
-		return errorResponse(413, "Anfragetext zu groß"), nil
+		return s.errorResponse(http.StatusRequestEntityTooLarge), nil
 	}
 	if req.Query == nil || req.RawQuery != "" {
 		if err := req.ParseQuery(); err != nil {
-			return errorResponse(400, "ungültiger Query-String"), nil
+			return s.errorResponse(http.StatusBadRequest), nil
 		}
 	}
 	if err := req.ParseForm(); err != nil {
-		return errorResponse(400, "ungültige Formulardaten"), nil
+		return s.errorResponse(http.StatusBadRequest), nil
 	}
 	if err := req.ParseMultipart(s.maxBody); err != nil {
-		return errorResponse(400, "ungültige Upload-Daten"), nil
+		return s.errorResponse(http.StatusBadRequest), nil
 	}
 	file, ok := s.root.Resolve(req.Path)
-	if !ok || !isPage(file) {
-		return errorResponse(404, "404 page not found"), nil
+	if !ok || !isPage(file) || s.isWebsiteErrorPath(req.Path, file) {
+		return s.errorResponse(http.StatusNotFound), nil
 	}
 	return s.handlePage(req, file)
 }
@@ -268,7 +312,7 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 	// Eine abgelehnte Anfrage darf weder Seiten-Code ausführen noch
 	// Session-Daten verändern.
 	if s.csrf && !ctx.CSRFCheck() {
-		return errorResponse(403, "CSRF-Token fehlt oder ist ungültig"), nil
+		return s.errorResponse(http.StatusForbidden), nil
 	}
 
 	entry, err := s.load(file)
@@ -277,13 +321,13 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 	}
 	if err != nil {
 		s.logger.Error("Seite fehlerhaft", "page", s.relative(file), "err", err)
-		return errorResponse(500, "interner Fehler"), nil
+		return s.errorResponse(http.StatusInternalServerError), nil
 	}
 	current := entry.page
 	if fragment := requestedFragment(req); fragment != "" {
 		selected, ok := current.fragments[fragment]
 		if !ok {
-			return errorResponse(404, "404 page not found"), nil
+			return s.errorResponse(http.StatusNotFound), nil
 		}
 		current = selected
 	}
@@ -310,7 +354,7 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 		if status == 0 {
 			status = http.StatusInternalServerError
 		}
-		return errorResponse(status, runtimeErrorMessage(status)), nil
+		return s.errorResponse(status), nil
 	}
 	if channel := secrets.responseLeak(resp); channel != "" {
 		// Die Antwort ist vollständig gepuffert und wurde noch nicht
@@ -320,7 +364,7 @@ func (s *Site) handlePage(req *web.Request, file string) (*web.Response, error) 
 			"path", req.Path,
 			"page", s.relative(file),
 			"channel", channel)
-		return errorResponse(500, "interner Fehler"), nil
+		return s.errorResponse(http.StatusInternalServerError), nil
 	}
 	return resp, nil
 }
@@ -455,16 +499,6 @@ func runtimeErrorMessage(status int) string {
 	default:
 		return "interner Fehler"
 	}
-}
-
-// errorResponse erstellt eine einheitliche, detailarme Fehlerantwort.
-func errorResponse(status int, message string) *web.Response {
-	resp := web.NewResponse()
-	resp.SetStatus(status)
-	resp.SetHeader("Content-Type", "text/plain; charset=utf-8")
-	resp.SetHeader("X-Content-Type-Options", "nosniff")
-	resp.WriteString(message + "\n")
-	return resp
 }
 
 // writeResponse überträgt die gesammelte Antwort auf die HTTP-Verbindung.

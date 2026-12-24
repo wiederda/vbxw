@@ -113,7 +113,7 @@ func TestHandleReturnsSafeErrorsAndEnforcesBodyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle für zu großen Body: %v", err)
 	}
-	if resp.Status() != http.StatusRequestEntityTooLarge || resp.Body() != "Anfragetext zu groß\n" {
+	if resp.Status() != http.StatusRequestEntityTooLarge || resp.Header("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(resp.Body(), "413") {
 		t.Fatalf("Bodylimit-Antwort = %d %q", resp.Status(), resp.Body())
 	}
 
@@ -122,7 +122,7 @@ func TestHandleReturnsSafeErrorsAndEnforcesBodyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle für ungültige Query: %v", err)
 	}
-	if resp.Status() != http.StatusBadRequest || !strings.Contains(resp.Body(), "ungültiger Query-String") {
+	if resp.Status() != http.StatusBadRequest || resp.Header("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(resp.Body(), "400") {
 		t.Fatalf("Fehlerantwort = %d %q", resp.Status(), resp.Body())
 	}
 }

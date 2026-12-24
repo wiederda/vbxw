@@ -31,8 +31,14 @@ FROM --platform=linux/amd64 alpine:3.22
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 vbxw \
     && adduser -S -D -H -u 10001 -G vbxw -h /var/lib/vbxw vbxw \
-    && mkdir -p /var/www/vbxw /var/lib/vbxw /run/vbxw \
-    && chown -R vbxw:vbxw /var/www/vbxw /var/lib/vbxw /run/vbxw
+    && mkdir -p /var/html/vbxw/www /var/html/vbxw/errors /var/lib/vbxw /run/vbxw \
+    && chown -R vbxw:vbxw /var/html/vbxw /var/lib/vbxw /run/vbxw
+
+# Standard-Website und Standard-Fehlerseiten. Die Website liegt unter
+# /var/html/vbxw/www; das Geschwisterverzeichnis /var/html/vbxw/errors wird
+# von VBXW als websitebezogenes Fehlerseitenverzeichnis verwendet.
+COPY --chown=10001:10001 www/ /var/html/vbxw/www/
+COPY --chown=10001:10001 errors/ /var/html/vbxw/errors/
 
 COPY --from=build /out/vbxw /out/vbxw-fcgi /usr/local/bin/
 

@@ -26,6 +26,7 @@ var containerEnvNames = []string{
 	EnvTLSPQC,
 	EnvLogLevel,
 	EnvLogTarget,
+	EnvLogDir,
 	EnvRequestMaxConcurrent,
 	EnvFastCGINetwork,
 	EnvFastCGIAddress,
@@ -45,6 +46,12 @@ func clearContainerEnv(t *testing.T) {
 func containerRoot(t *testing.T) string {
 	t.Helper()
 	return t.TempDir()
+}
+
+func TestContainerDefaultWebrootLayout(t *testing.T) {
+	if defaultContainerRoot != "/var/html/vbxw/www" {
+		t.Fatalf("defaultContainerRoot = %q, want /var/html/vbxw/www", defaultContainerRoot)
+	}
 }
 
 func TestInContainer(t *testing.T) {
@@ -90,6 +97,9 @@ func TestLoadContainerDefaults(t *testing.T) {
 	if cfg.Level().String() != "INFO" {
 		t.Errorf("level = %s", cfg.Level())
 	}
+	if cfg.LogDirectory() != "logs" || cfg.AccessLogPath() != filepath.Join("logs", "access.log") {
+		t.Errorf("log directory = %q, access log = %q", cfg.LogDirectory(), cfg.AccessLogPath())
+	}
 	if cfg.Request.MaxConcurrent != 64 {
 		t.Errorf("request.max_concurrent = %d", cfg.Request.MaxConcurrent)
 	}
@@ -124,6 +134,7 @@ func TestLoadContainerExplicitValues(t *testing.T) {
 	t.Setenv(EnvTLSKey, "/run/secrets/vbxw_key")
 	t.Setenv(EnvLogLevel, "debug")
 	t.Setenv(EnvLogTarget, "stderr")
+	t.Setenv(EnvLogDir, "/var/log/vbxw")
 	t.Setenv(EnvRequestMaxConcurrent, "8")
 
 	cfg, err := LoadContainer()
@@ -141,6 +152,9 @@ func TestLoadContainerExplicitValues(t *testing.T) {
 	}
 	if cfg.LogTarget != "stderr" {
 		t.Errorf("log target = %q", cfg.LogTarget)
+	}
+	if got, want := cfg.AccessLogPath(), filepath.Join("/var/log/vbxw", "access.log"); got != want {
+		t.Errorf("access log = %q, want %q", got, want)
 	}
 	if cfg.Request.MaxConcurrent != 8 {
 		t.Errorf("request.max_concurrent = %d", cfg.Request.MaxConcurrent)

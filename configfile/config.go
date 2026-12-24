@@ -137,12 +137,16 @@ type ShutdownConfig struct {
 }
 
 // LoggingConfig legt Protokollierungsstufe, optionale Logdatei und deren
-// Rotation fest. Ohne Datei bleibt das bisherige Ziel erhalten (im
-// Windows-Dienst das Ereignisprotokoll, sonst die Standardfehlerausgabe).
+// Rotation fest. Directory ist das instanzbezogene Log-Verzeichnis für
+// separate Protokolle wie access.log; ohne Angabe wird bei gesetzter
+// Logdatei deren Verzeichnis, sonst logs/ neben der config.json verwendet.
+// Ohne Datei bleibt das bisherige Ziel erhalten (im Windows-Dienst das
+// Ereignisprotokoll, sonst die Standardfehlerausgabe).
 type LoggingConfig struct {
-	Level    string            `json:"level"`
-	File     string            `json:"file,omitempty"`
-	Rotation *logging.Rotation `json:"rotation,omitempty"`
+	Level     string            `json:"level"`
+	File      string            `json:"file,omitempty"`
+	Directory string            `json:"directory,omitempty"`
+	Rotation  *logging.Rotation `json:"rotation,omitempty"`
 }
 
 // PreloadConfig steuert das optionale Vorladen des Übersetzungscaches. Es
@@ -327,6 +331,14 @@ func (f *File) resolvePaths() {
 	if f.Logging.File != "" && f.BaseDir != "" {
 		f.Logging.File = resolvePath(f.BaseDir, f.Logging.File)
 	}
+	if dir := strings.TrimSpace(f.Logging.Directory); dir != "" {
+		if f.BaseDir != "" {
+			dir = resolvePath(f.BaseDir, dir)
+		}
+		f.Logging.Directory = dir
+	} else {
+		f.Logging.Directory = ""
+	}
 }
 
 func resolvePath(baseDir, value string) string {
@@ -432,6 +444,12 @@ func (f *File) validatePreload() error {
 }
 
 func (f *File) validateLogging() error {
+	f.Logging.Directory = strings.TrimSpace(f.Logging.Directory)
+	if f.Logging.Directory != "" {
+		if info, err := os.Stat(f.Logging.Directory); err == nil && !info.IsDir() {
+			return fmt.Errorf("logging.directory %q ist kein Verzeichnis", f.Logging.Directory)
+		}
+	}
 	file := strings.TrimSpace(f.Logging.File)
 	if file == "" {
 		if f.Logging.Rotation != nil {
@@ -449,6 +467,31 @@ func (f *File) validateLogging() error {
 		}
 	}
 	return nil
+}
+
+// LogDirectory liefert das instanzbezogene Verzeichnis für separate
+// Protokolle wie access.log. Vorrang hat logging.directory; ohne Angabe wird
+// das Verzeichnis der allgemeinen Logdatei oder logs/ neben der Konfiguration
+// verwendet (im Container das Arbeitsverzeichnis).
+func (f *File) LogDirectory() string {
+	if f == nil {
+		return ""
+	}
+	if dir := strings.TrimSpace(f.Logging.Directory); dir != "" {
+		return dir
+	}
+	if file := strings.TrimSpace(f.Logging.File); file != "" {
+		return filepath.Dir(file)
+	}
+	if base := strings.TrimSpace(f.BaseDir); base != "" {
+		return filepath.Join(base, "logs")
+	}
+	return "logs"
+}
+
+// AccessLogPath liefert den Pfad der instanzbezogenen Access-Logdatei.
+func (f *File) AccessLogPath() string {
+	return filepath.Join(f.LogDirectory(), "access.log")
 }
 
 func (f *File) validateFastCGI() error {

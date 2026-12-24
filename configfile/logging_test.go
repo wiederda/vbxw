@@ -68,6 +68,61 @@ func TestLoggingValidation(t *testing.T) {
 	}
 }
 
+func TestLoggingDirectoryAndAccessLogPath(t *testing.T) {
+	dir, path := writeConfig(t, `{"logging": {"directory": "logs"}}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	wantDir := filepath.Join(dir, "logs")
+	if cfg.LogDirectory() != wantDir {
+		t.Errorf("LogDirectory = %q, want %q", cfg.LogDirectory(), wantDir)
+	}
+	if got, want := cfg.AccessLogPath(), filepath.Join(wantDir, "access.log"); got != want {
+		t.Errorf("AccessLogPath = %q, want %q", got, want)
+	}
+}
+
+func TestLoggingAccessLogPathDerivation(t *testing.T) {
+	dir, path := writeConfig(t, `{"logging": {"file": "protokolle/vbxw.log"}}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := filepath.Join(dir, "protokolle", "access.log")
+	if cfg.AccessLogPath() != want {
+		t.Errorf("AccessLogPath = %q, want %q", cfg.AccessLogPath(), want)
+	}
+
+	dir, path = writeConfig(t, `{}`)
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := filepath.Join(dir, "logs", "access.log"); cfg.AccessLogPath() != want {
+		t.Errorf("AccessLogPath ohne Angabe = %q, want %q", cfg.AccessLogPath(), want)
+	}
+
+	dir, path = writeConfig(t, `{"logging": {"directory": "   "}}`)
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := filepath.Join(dir, "logs", "access.log"); cfg.AccessLogPath() != want {
+		t.Errorf("AccessLogPath bei leerem directory = %q, want %q", cfg.AccessLogPath(), want)
+	}
+}
+
+func TestLoggingDirectoryRejectsFile(t *testing.T) {
+	_, path := writeConfig(t, `{"logging": {"directory": "www/index.html"}}`)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "www", "index.html"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("Datei als logging.directory wurde akzeptiert")
+	}
+}
+
 func TestLoggingFileRejectsDirectory(t *testing.T) {
 	dir, path := writeConfig(t, `{"logging": {"file": "www"}}`)
 	if filepath.Clean(dir) == "" {

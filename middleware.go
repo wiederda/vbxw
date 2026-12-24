@@ -1,14 +1,10 @@
 package vbxw
 
 import (
-	"crypto/tls"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
 	"runtime/debug"
-	"sort"
-	"strings"
+	"strconv"
 	"time"
 )
 
@@ -43,8 +39,11 @@ func Recover(logger *slog.Logger) Middleware {
 	}
 }
 
-// LogRequests protokolliert Methode, Pfad, Status, Größe und Dauer jeder
-// Anfrage.
+// LogRequests protokolliert jede abgeschlossene HTTP-Anfrage als genau eine
+// Zeile im Access-Log: Methode, URL-Pfad ohne Query-String, Status, Größe und
+// Dauer. Vertrauliche Angaben wie Query-Parameter, Cookies, Session-IDs,
+// Authorization-Header, POST-/Formulardaten, Client-IP, User-Agent oder
+// Referer werden nicht erfasst.
 func LogRequests(logger *slog.Logger) Middleware {
 	if logger == nil {
 		logger = slog.Default()
@@ -53,89 +52,56 @@ func LogRequests(logger *slog.Logger) Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			recorder := &responseRecorder{ResponseWriter: w, status: http.StatusOK}
+			defer func() {
+				if value := recover(); value != nil {
+					status := recorder.status
+					if !recorder.wroteHeader {
+						status = http.StatusInternalServerError
+					}
+					logRequest(logger, r, status, recorder.bytes, time.Since(start))
+					panic(value)
+				}
+				logRequest(logger, r, recorder.status, recorder.bytes, time.Since(start))
+			}()
 			next.ServeHTTP(recorder, r)
-			attrs := []any{
-				"method", r.Method,
-				"path", redactedRequestURI(r.URL),
-				"status", recorder.status,
-				"bytes", recorder.bytes,
-				"duration", time.Since(start),
-				"remote", clientIP(r.RemoteAddr),
-			}
-			if r.TLS != nil {
-				attrs = append(attrs,
-					"tls_version", tls.VersionName(r.TLS.Version),
-					"tls_curve", r.TLS.CurveID.String())
-			}
-			logger.Info("Anfrage", attrs...)
 		})
 	}
 }
 
-// clientIP entfernt den Port aus einer Absenderadresse.
-func clientIP(remote string) string {
-	if remote == "" {
-		return ""
+// logRequest schreibt eine Access-Logzeile mit den festgelegten Feldern.
+func logRequest(logger *slog.Logger, r *http.Request, status int, bytes int64, duration time.Duration) {
+	method := ""
+	if r != nil {
+		method = r.Method
 	}
-	host, _, err := net.SplitHostPort(remote)
-	if err != nil {
-		return remote
-	}
-	return host
+	logger.Info("Anfrage",
+		"method", method,
+		"path", requestPath(r),
+		"status", status,
+		"bytes", bytes,
+		"duration", formatDuration(duration))
 }
 
-// redactedRequestURI maskiert vertrauliche Query-Parameter für das
-// Zugriffsprotokoll. Die Werte werden nicht gespeichert; der Parametername
-// bleibt erkennbar.
-func redactedRequestURI(u *url.URL) string {
-	if u == nil {
+// requestPath liefert den URL-Pfad ohne Query-String.
+func requestPath(r *http.Request) string {
+	if r == nil || r.URL == nil {
 		return ""
 	}
-	if u.RawQuery == "" {
-		return u.RequestURI()
-	}
-	values := u.Query()
-	names := make([]string, 0, len(values))
-	for name := range values {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	parts := make([]string, 0, len(names))
-	changed := false
-	for _, name := range names {
-		if sensitiveQueryName(name) {
-			parts = append(parts, url.QueryEscape(name)+"=***")
-			changed = true
-			continue
-		}
-		for _, value := range values[name] {
-			parts = append(parts, url.QueryEscape(name)+"="+url.QueryEscape(value))
-		}
-	}
-	path := u.EscapedPath()
+	path := r.URL.EscapedPath()
 	if path == "" {
-		path = "/"
+		return "/"
 	}
-	if !changed {
-		return u.RequestURI()
-	}
-	return path + "?" + strings.Join(parts, "&")
+	return path
 }
 
-// sensitiveQueryName erkennt Parameter, deren Werte nicht im Klartext in ein
-// Protokoll gelangen sollen. Die Liste ist bewusst konservativ und deckt die
-// üblichen Passwort-, Token- und Schlüsselnamen ab.
-func sensitiveQueryName(name string) bool {
-	lower := strings.ToLower(name)
-	for _, marker := range []string{
-		"pass", "pwd", "secret", "token",
-		"api_key", "apikey", "access_key", "private_key",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
+// formatDuration gibt die Bearbeitungsdauer in Millisekunden mit zwei
+// Nachkommastellen und Einheit aus.
+func formatDuration(d time.Duration) string {
+	ms := float64(d) / float64(time.Millisecond)
+	if ms < 0 {
+		ms = 0
 	}
-	return false
+	return strconv.FormatFloat(ms, 'f', 2, 64) + "ms"
 }
 
 // responseRecorder merkt sich Status und Größe der Antwort.

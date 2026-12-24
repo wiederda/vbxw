@@ -3,6 +3,7 @@ package vbxwapp
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -32,9 +33,14 @@ func FastCGIListener(cfg *configfile.File) (net.Listener, error) {
 }
 
 // FastCGIHandler umschließt die gemeinsame Seitenverarbeitung mit denselben
-// Schutz- und Protokollierungs-Middlewares wie der Standalone-Betrieb.
-func FastCGIHandler(site http.Handler, logger *slog.Logger) http.Handler {
-	return vbxw.Chain(site, vbxw.Recover(logger), vbxw.LogRequests(logger))
+// Schutz- und Protokollierungs-Middlewares wie der Standalone-Betrieb. Der
+// Access-Logger ist vom Betriebslogging getrennt; ohne Logger werden
+// Access-Zeilen verworfen, damit sie nie im allgemeinen Log landen.
+func FastCGIHandler(site http.Handler, logger, accessLogger *slog.Logger) http.Handler {
+	if accessLogger == nil {
+		accessLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return vbxw.Chain(site, vbxw.Recover(logger), vbxw.LogRequests(accessLogger))
 }
 
 // RunFastCGI startet den gemeinsamen VBXW-Core als FastCGI-Responder und
@@ -43,6 +49,11 @@ func RunFastCGI(ctx context.Context, cfg *configfile.File, logger *slog.Logger) 
 	if logger == nil {
 		logger = slog.Default()
 	}
+	accessLogger, accessCloser, err := AccessLogger(cfg)
+	if err != nil {
+		return err
+	}
+	defer accessCloser.Close()
 	site, err := NewSite(cfg, logger)
 	if err != nil {
 		return err
@@ -53,7 +64,7 @@ func RunFastCGI(ctx context.Context, cfg *configfile.File, logger *slog.Logger) 
 		return err
 	}
 	defer listener.Close()
-	handler := FastCGIHandler(http.HandlerFunc(site.ServeHTTP), logger)
+	handler := FastCGIHandler(http.HandlerFunc(site.ServeHTTP), logger, accessLogger)
 	logger.Info("FastCGI gestartet",
 		"network", listener.Addr().Network(),
 		"address", listener.Addr().String())

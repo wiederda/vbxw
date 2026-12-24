@@ -135,6 +135,7 @@ func clearContainerEnv(t *testing.T) {
 		configfile.EnvTLSKey,
 		configfile.EnvLogLevel,
 		configfile.EnvLogTarget,
+		configfile.EnvLogDir,
 		configfile.EnvFastCGINetwork,
 		configfile.EnvFastCGIAddress,
 		configfile.EnvFastCGISocketMode,
@@ -216,6 +217,7 @@ func TestStartServerContainerHealthAndShutdown(t *testing.T) {
 	cfg.HTTPPort = freePort(t)
 	cfg.HTTPSPort = freePort(t)
 	cfg.Server.Port = cfg.HTTPPort
+	cfg.Logging.Directory = t.TempDir()
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -255,5 +257,12 @@ func TestStartServerContainerHealthAndShutdown(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Server wurde nach dem Beenden nicht freigegeben")
+	}
+	accessData, err := os.ReadFile(cfg.AccessLogPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(accessData), "path=/healthz") || !strings.Contains(string(accessData), "status=200") {
+		t.Errorf("Healthcheck fehlt im Access-Log: %q", accessData)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"vbxw/configfile"
@@ -29,6 +30,21 @@ func Logger(cfg *configfile.File) (*slog.Logger, io.Closer, error) {
 		return fileLogger(cfg)
 	}
 	return service.Logger(cfg.Level())
+}
+
+// AccessLogger öffnet die instanzbezogene Access-Logdatei
+// (<Logverzeichnis>/access.log) und liefert einen eigenständigen Logger,
+// getrennt vom allgemeinen Betriebslogging.
+func AccessLogger(cfg *configfile.File) (*slog.Logger, io.Closer, error) {
+	if cfg == nil {
+		return nil, nil, fmt.Errorf("Konfiguration fehlt")
+	}
+	path := cfg.AccessLogPath()
+	logger, closer, err := logging.NewAccessLogger(path, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("Access-Log %q: %w", path, err)
+	}
+	return logger, closer, nil
 }
 
 // fileLogger schreibt alle Meldungen der konfigurierten Stufe in die
@@ -106,9 +122,20 @@ func NewSite(cfg *configfile.File, logger *slog.Logger) (*vbxhtml.Site, error) {
 		SSRF:          &cfg.Security.SSRF,
 		NetLimit:      &cfg.Security.Net,
 		Preload:       preload,
+		ErrorsDir:     errorsDirForConfig(cfg),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("Dokumentenverzeichnis: %w", err)
 	}
 	return site, nil
+}
+
+// errorsDirForConfig liefert das instanzbezogene Fehlerseitenverzeichnis neben
+// der config.json. Ohne bekannten Konfigurationspfad (z. B. Containerbetrieb)
+// übernimmt vbxhtml die Standardableitung aus dem Dokumentenverzeichnis.
+func errorsDirForConfig(cfg *configfile.File) string {
+	if cfg == nil || strings.TrimSpace(cfg.BaseDir) == "" {
+		return ""
+	}
+	return filepath.Join(cfg.BaseDir, "errors")
 }

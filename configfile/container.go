@@ -25,6 +25,7 @@ const (
 	EnvTLSPQC     = "VBXW_TLS_PQC"
 	EnvLogLevel   = "VBXW_LOG_LEVEL"
 	EnvLogTarget  = "VBXW_LOG_TARGET"
+	EnvLogDir     = "VBXW_LOG_DIR"
 
 	EnvRequestMaxConcurrent = "VBXW_REQUEST_MAX_CONCURRENT"
 
@@ -35,8 +36,10 @@ const (
 	// Interne Standardports wie im nativen Betrieb. Compose erlaubt dem
 	// unprivilegierten Containerbenutzer das Binden über
 	// net.ipv4.ip_unprivileged_port_start=0. Die Host-Portfreigaben sind
-	// davon unabhängig.
-	defaultContainerRoot           = "/var/www/vbxw"
+	// davon unabhängig. Das Dokumentenverzeichnis liegt unterhalb von
+	// /var/html/vbxw, damit das Geschwisterverzeichnis /var/html/vbxw/errors
+	// die Standard-Fehlerseiten aufnehmen kann.
+	defaultContainerRoot           = "/var/html/vbxw/www"
 	defaultContainerHTTPPort       = 80
 	defaultContainerHTTPSPort      = 443
 	defaultContainerLogTarget      = "stdout"
@@ -108,6 +111,7 @@ func LoadContainer() (*File, error) {
 	}
 
 	cfg.Logging.Level = envOrDefault(EnvLogLevel, defaultLogLevel)
+	cfg.Logging.Directory = envOrDefault(EnvLogDir, "logs")
 	cfg.LogTarget = envOrDefault(EnvLogTarget, defaultContainerLogTarget)
 	if err := validateLogTarget(cfg.LogTarget); err != nil {
 		return nil, err

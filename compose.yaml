@@ -34,7 +34,7 @@ services:
       VBXW_BIND: "0.0.0.0"
       VBXW_HTTP_PORT: "80"
       VBXW_HTTPS_PORT: "443"
-      VBXW_WEBROOT: "/var/www/vbxw"
+      VBXW_WEBROOT: "/var/html/vbxw/www"
       # Für direktes TLS auf "true" setzen und Zertifikat/Schlüssel ablegen.
       # Bei TLS-Terminierung durch einen Reverse Proxy bleibt der Wert "false";
       # der HTTP-Listener ist dann der einzige Listener.
@@ -46,7 +46,9 @@ services:
 
     volumes:
       # Webinhalte; read-only, damit VBX-Code das Webroot nicht verändert.
-      - ./www:/var/www/vbxw:ro
+      - ./www:/var/html/vbxw/www:ro
+      # Standard- und eigene Fehlerseiten; read-only.
+      - ./errors:/var/html/vbxw/errors:ro
       # Persistente Anwendungsdaten und relative Schreibzugriffe.
       - ./data:/var/lib/vbxw
       # TLS-Dateien read-only. Verzeichnis kann leer bleiben, solange TLS

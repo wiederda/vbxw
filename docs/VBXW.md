@@ -1,72 +1,88 @@
 # VBXW
 
-VBXW ist der eigenständige Webserver für HTML-Seiten mit eingebettetem
-VBX-Code. Klassische `.html`- und `.htm`-Dateien bilden die Grundlage; VBX
-ergänzt sie an den Stellen, an denen serverseitige Verarbeitung erforderlich
-ist. Darstellung und clientseitige Interaktionen übernehmen HTML, CSS und
-JavaScript im Browser.
+VBXW ist ein eigenständiger Webserver für HTML-Seiten mit eingebettetem
+VBX-Code. Er liefert normale `.html`- und `.htm`-Seiten sowie statische Dateien
+aus und führt die `<vbx>`-Codeblöcke einer Seite bei jeder Anfrage serverseitig
+aus. Für Formulare, Sessions, Anmeldung, CSRF-Schutz, Uploads und ausgehende
+Netzwerkaufrufe stehen fertige VBX-Funktionen bereit.
 
-VBXW ist von VBXD unabhängig. Es setzt weder eine VBXD-Installation noch das
-Dienstmodul `api` voraus. Die HTTP-API von VBXD kann später als Client genutzt
-werden, ihre Implementierung wird nicht übernommen.
+VBXW ist ein eigenständiges Projekt und nutzt den gemeinsamen Kern
+`vbx-core` (VBX-Sprache, Compiler, VM und allgemeine Module). Andere Projekte,
+die `vbx-core` verwenden, sind davon getrennt; eine gemeinsame Nutzung mit
+ihnen ist möglich, aber nicht erforderlich.
 
-## 1. Zuständigkeiten
+Für den Einstieg:
 
-| Projekt | Zuständigkeit |
-|---|---|
-| VBX | Programmiersprache, Runtime und Module |
-| VBXD | Dienstverwaltung, Dienstlebenszyklus und dienstbezogene API |
-| VBXW | Webserver, HTTP-Verarbeitung und serverseitige Verarbeitung eingebetteter VBX-Codeblöcke |
+- [`../README.md`](../README.md) – Schnellstart und Projektüberblick
+- [`VBXW-FastCGI.md`](VBXW-FastCGI.md) – Betrieb hinter Apache oder nginx
+- [`VBXW-Namespaces.md`](VBXW-Namespaces.md) – freigegebene Namespaces, `net`,
+  `json` und `Secure Dim`
+- [`../md/web.md`](../md/web.md) – vollständige Referenz der `web.*`-Funktionen
 
-Der Webserver verwaltet den vollständigen Lebenszyklus (Start, Initialisierung,
-HTTP/HTTPS, Betrieb, geordnetes Beenden). Eine Seite entscheidet nicht über
-Start oder Beenden des Servers. Anwendungsseitige Lebenszyklusprozeduren wie
-`OnWebStart` oder `OnWebStop` gibt es deshalb nicht.
+## 1. Schnellstart
 
-## 2. Aufbau
+Die mitgelieferte Demo zeigt Seiten, Sessions, Fragmente, Formulare,
+Validierung, CSRF-Schutz und Partials:
+
+```bash
+go run ./cmd/vbxw -config beispiele/vbxw-demo/config.json
+```
+
+Danach im Browser öffnen: `http://127.0.0.1:9080/`
+
+Ein eigenes Projekt braucht nur eine kleine `config.json` und ein
+Dokumentenverzeichnis:
+
+```json
+{
+  "server": {
+    "root": "./www",
+    "address": "127.0.0.1",
+    "port": 8080
+  }
+}
+```
+
+```html
+<!-- www/index.html -->
+<h1>Hallo</h1>
+<vbx>
+    Dim name = web.Query("name", "Welt")
+    web.Write("<p>Hallo " & web.Html(name) & "!</p>")
+</vbx>
+```
+
+```bash
+go run ./cmd/vbxw -config config.json
+```
+
+## 2. Aufbau von VBXW
 
 | Pfad | Aufgabe |
 |---|---|
-| `vbxw` | Serverkern: HTTP/HTTPS, Start und Beenden, Routing, statische Dateien, Fehler, Middleware |
-| `vbxw/fastcgi` | FastCGI-Transport: `net/http/fcgi` (`FCGI_RESPONDER`), Listener für Unix-Socket/TCP/`inherit` und kontrollierter Shutdown |
-| `vbxw/configfile` | `config.json`: Standardwerte, Pfadauflösung und vollständige Prüfung |
-| `vbxw/service` | Dienstverwaltung: Windows SCM, systemd, launchd und Protokollziel |
-| `vbxw/vbxhtml` | Seitenverarbeitung: `<vbx>`-Blöcke erkennen, übersetzen, je Anfrage ausführen |
-| `vbxw/internal/files` | sichere Abbildung von URL-Pfaden auf Dateien |
-| `vbxw/web` | serverneutrale Anfrage-, Antwort-, Cookie- und Session-Typen |
-| `vbxw/namespaces/web` | VBX-Modul `web` (Funktionen für VBX-Code) |
-| `cmd/vbxw` | Kommandozeile und Zusammenbau von Server und Seitenverarbeitung (Standalone und `-mode fastcgi`) |
-| `cmd/vbxw-fcgi` | eigenständiges FastCGI-Startprogramm auf derselben gemeinsamen Startlogik |
-| `cmd/internal/vbxwapp` | gemeinsame Startlogik für Konfiguration, Logging, Site und FastCGI-Transport |
-| `md/web.md` | Referenz der `web.*`-Funktionen |
+| `vbxw` (Paket) | Serverkern: HTTP/HTTPS, Routing, statische Dateien, Middleware |
+| `fastcgi/` | FastCGI-Transport und Listener |
+| `configfile/` | `config.json` und `VBXW_*`-Umgebungsvariablen |
+| `service/` | Dienstintegration (Windows, systemd, launchd) |
+| `vbxhtml/` | Verarbeitung eingebetteter `<vbx>`-Blöcke und Fehlerseiten |
+| `internal/files/` | sichere Abbildung von URL-Pfaden auf Dateien |
+| `web/`, `namespaces/web/` | Anfrage-/Antworttypen und das Modul `web` |
+| `cmd/vbxw` | Hauptprogramm (Standalone und `-mode fastcgi`) |
+| `cmd/vbxw-fcgi` | eigenständiges FastCGI-Startprogramm |
+| `cmd/internal/vbxwapp` | gemeinsame Startlogik der VBXW-Programme |
+| `beispiele/` | Demo, FastCGI-Beispiele und Testskripte |
 
-Der Serverkern `vbxw` kennt weder die VM noch `stdlib`. Die VBX-Anbindung
-liegt in `vbxw/vbxhtml`. Dadurch bleibt der HTTP-Teil ohne VBX-Abhängigkeit
-testbar.
-
-### Namespace-Zuordnung
-
-- Allgemeine VBX-Namespaces wie `math`, `file`, `json` oder `net` liegen in
-  `stdlib` und stehen VBXC, VBXR, VBXD und den Standalone-Profilen zur
-  Verfügung.
-- Die Freigabe und die Nutzungsregeln der optionalen Namespaces `net` und
-  `json` in VBXW-Seiten beschreibt `docs/VBXW-Namespaces.md`. Dieses Dokument
-  bleibt die Referenz für Serverbetrieb und Sicherheitsarchitektur.
-- Der Namespace `web` ist ausschließlich für VBXW bestimmt. Implementierung
-  und Registrierung liegen in `vbxw/namespaces/web`; die Registrierung wird
-  nur über `vbxw/vbxhtml` eingebunden.
-- VBXC und VBXR importieren dieses Paket nicht. Sie registrieren `web.*`
-  deshalb nicht und nehmen den Namespace auch nicht in Standalone-Profile auf.
-  Ein VBXC-Programm mit `#use web` findet keinen passenden Runtime-Bestand;
-  VBXR-Programme können die Funktionen nicht auflösen.
-- `cmd/vbxweb` ist der frühere, VBB-basierte Ein-Datei-Prototyp. Er bindet das
-  VBXW-Modul bewusst nur für seinen eigenen Betrieb ein.
-- Der interne Namespace `__secure.Mark` für `Secure Dim` liegt ebenfalls in
-  `vbxw/vbxhtml` und ist keine öffentliche API.
+Alle Servereinstellungen stehen in einer zentralen `config.json`.
+Kommandozeilenparameter für einzelne Einstellungen wie Port oder
+Dokumentenverzeichnis gibt es nicht. Der Server verwaltet seinen gesamten
+Lebenszyklus selbst; seitenbezogene Start- oder Stopp-Prozeduren wie
+`OnWebStart` gibt es nicht.
 
 ## 3. Seitenmodell
 
-HTML- und HTM-Dateien dürfen beliebig viele VBX-Blöcke enthalten:
+### 3.1 HTML mit VBX-Blöcken
+
+HTML- und HTM-Dateien dürfen beliebig viele `<vbx>`-Blöcke enthalten:
 
 ```html
 <h1>Anmeldung</h1>
@@ -81,30 +97,43 @@ Dabei gilt:
 
 - `<vbx>` beginnt einen Codeblock, `</vbx>` beendet ihn.
 - Das HTML außerhalb der Blöcke wird unverändert ausgeliefert.
-- Jeder Block läuft serverseitig; seine Ausgabe ersetzt den Block.
+- Jeder Block wird serverseitig ausgeführt; seine Ausgabe ersetzt den Block.
 - Der Browser erhält ausschließlich das fertige HTML-Dokument.
 - Variablen und Prozeduren gelten innerhalb einer Seite über alle Blöcke
-  hinweg.
-- Variablen werden bei jeder Anfrage neu angelegt; Seiten halten keinen
-  Zustand zwischen Anfragen. Dafür sind Sessions vorgesehen.
-- `web.Write` schreibt in die HTTP-Antwort. `Print` schreibt dagegen auf die
+  hinweg und werden bei jeder Anfrage neu angelegt. Seiten halten keinen
+  Zustand zwischen Anfragen; dafür sind Sessions vorgesehen.
+- `web.Write` schreibt in die HTTP-Antwort. `Print` schreibt auf die
   Serverausgabe (Konsole/Protokoll) und ist nicht für Seiteninhalte gedacht.
 
 Die Erkennung ist textuell und unabhängig von der HTML-Struktur. `<vbx>`
 innerhalb von HTML-Kommentaren oder Attributwerten wird deshalb ebenfalls als
-Codeblock behandelt. Aus demselben Grund darf `<vbx>` nicht innerhalb eines
-Blocks und `</vbx>` nicht innerhalb einer VBX-Zeichenkette stehen.
-Verschachtelte Blöcke, ein einzelnes `</vbx>` und ein nicht geschlossener
-Block sind Fehler.
+Codeblock behandelt. `</vbx>` darf deshalb nicht innerhalb eines VBX-Strings
+stehen. Verschachtelte Blöcke, ein einzelnes `</vbx>` und ein nicht
+geschlossener Block sind Fehler.
 
-Die Blöcke dürfen `#use`-Angaben enthalten (`#use math,file`). Das Modul `web`
-wird ausschließlich von VBXW registriert und steht in Seiten immer bereit; es
-ist kein Bestandteil der allgemeinen `stdlib`. Das VBXD-Modul `api` wird
-abgelehnt.
+### 3.2 Namespaces und `#use`
 
-### Wiederverwendbare Inhalte und Komponenten
+In Seiten stehen das Modul `web` sowie die allgemeinen Standardmodule bereit.
+`web` ist immer verfügbar und muss nicht eingebunden werden. Optionale Module
+werden mit `#use` in einem `<vbx>`-Block aktiviert:
 
-HTML-/VBX-Bausteine lassen sich mit einer Include-Direktive einbinden:
+```vbx
+#use json,map
+```
+
+- Immer verfügbar: `web` und Global-Funktionen wie `Len`, `Trim` oder `UCase`.
+- Ohne `#use` verfügbar: `math`, `app`, `array`, `date`, `file`, `folder`.
+- Mit `#use` verfügbar: `convert`, `crypt`, `db`, `debug`, `json`, `map`,
+  `net`, `password`, `smtp`, `string`, `template`.
+- Andere optionale Namespaces werden beim Übersetzen abgelehnt.
+
+Eine Übersicht steht in [`../Namespace Übersicht VBXW.md`](../Namespace%20%C3%9Cbersicht%20VBXW.md).
+Regeln für `net`, `json` und `Secure Dim` stehen in
+[`VBXW-Namespaces.md`](VBXW-Namespaces.md).
+
+### 3.3 Wiederverwendbare Inhalte und Partials
+
+Mit der Include-Direktive lassen sich HTML-/VBX-Bausteine einbinden:
 
 ```html
 <!-- vbx:include partials/header.html -->
@@ -115,8 +144,6 @@ HTML-/VBX-Bausteine lassen sich mit einer Include-Direktive einbinden:
 </vbx>
 </main>
 ```
-
-Dabei gilt:
 
 - Die Direktive steht allein auf einer Zeile und außerhalb eines
   `<vbx>`-Blocks. Ohne VBXW bleibt sie ein normaler HTML-Kommentar.
@@ -129,8 +156,8 @@ Dabei gilt:
 - Änderungen an einer eingebundenen Datei lösen beim nächsten Zugriff eine
   neue Übersetzung aus.
 
-Ein Partial kann damit sowohl wiederverwendbares HTML als auch eine
-Komponente mit VBX-Prozedur bereitstellen:
+Ein Partial kann auch eine wiederverwendbare Komponente mit Prozedur
+bereitstellen:
 
 ```html
 <!-- partials/karte.html -->
@@ -147,7 +174,7 @@ End Sub
 <vbx>Karte("Hallo", "<b>Welt</b>")</vbx>
 ```
 
-### Formulare und Eingaben
+### 3.4 Formulare und Eingaben
 
 Formulare bleiben normales HTML. VBX füllt die Elemente mit Daten, liest die
 Eingaben aus und prüft sie. Die Elementfunktionen erzeugen nur das jeweilige
@@ -160,6 +187,7 @@ Dim fehler = web.Validate("email", "required,email", "E-Mail")
 If fehler <> "" Then
     web.Write("<p class=""fehler"">" & web.Html(fehler) & "</p>")
 End If
+web.Write(web.CSRFField())
 web.Write(web.Label("email", "E-Mail"))
 web.Write(web.TextBox("email"))
 web.Write(web.Button("Senden"))
@@ -179,32 +207,26 @@ web.Write(web.Button("Senden"))
 - `web.Validate` prüft ein Feld, `web.ValidateAll` mehrere Felder anhand einer
   Map. Regeln umfassen Pflichtfeld, Länge, Zahlenbereich, E-Mail, URL, Muster,
   erlaubte Werte und Übereinstimmung mit einem anderen Feld.
-- Die Vollständigkeit der Darstellung bleibt Aufgabe der Seite; die
-  Elementfunktionen schreiben weder `<form>` noch CSS.
 
-Eine vollständige Referenz steht in `md/web.md`.
+Alle Signaturen und Regeln stehen in [`../md/web.md`](../md/web.md).
 
-### Ereignisse, AJAX und Teilaktualisierungen
+### 3.5 Ereignisse, AJAX und Fragmente
 
 Ereignisse werden vom Browser als normale Anfragen ausgelöst. VBXW erkennt
 ein Ereignis am Feld `event` (Formular oder Query) oder am Header
-`X-VBX-Event`. `web.Event()` liefert den Namen, `web.IsEvent(name)` prüft ihn.
-Die Zuordnung zu VBX-Prozeduren übernimmt die Seite:
+`X-VBX-Event`. `web.Event()` liefert den Namen, `web.IsEvent(name)` prüft ihn:
 
-```html
-<vbx>
+```vbx
 Select Case web.Event()
 Case "submit"
     Verarbeiten()
 Case "change"
     NeuLaden()
 End Select
-</vbx>
 ```
 
 `web.IsAjax()` erkennt Hintergrundanfragen an `X-Requested-With:
-XMLHttpRequest`, `X-VBX-Ajax: 1` oder `ajax=1`. Clientseitige Interaktionen
-bleiben Aufgabe von JavaScript.
+XMLHttpRequest`, `X-VBX-Ajax: 1` oder `ajax=1`.
 
 Für Teilaktualisierungen lassen sich benannte Bereiche markieren:
 
@@ -242,32 +264,70 @@ async function listeAktualisieren() {
 }
 ```
 
-### Übersetzung und Ausführung
+### 3.6 Übersetzung und Ausführung
 
 Beim ersten Zugriff wird eine Seite in ein VBX-Programm übersetzt: Das
 umgebende HTML wird zu `web.Write`-Aufrufen, die Codeblöcke werden unverändert
 eingefügt. Dadurch teilen sich alle Blöcke einer Seite dieselben Variablen,
 und die Ausgabe steht automatisch an der richtigen Stelle.
 
-- Die Übersetzung wird je Seite zwischengespeichert und bei Änderung der Seite
-  oder eines eingebundenen Partials (Zeitstempel oder Größe) wiederholt. Ein
-  Neustart ist nach dem Bearbeiten einer Seite nicht nötig.
-- Jede Anfrage führt das Programm in einer eigenen VM aus. Globale
-  Seitenvariablen sind dadurch je Anfrage frisch.
-- Jede Anfrage führt das Programm in einer eigenen VM mit eigenem
-  Ausführungskontext und eigenen Seitenvariablen aus. Bis zu
-  `request.max_concurrent` Anfragen laufen direkt parallel; ein langsamer
-  Netzaufruf blockiert andere Anfragen nicht.
+- Die Übersetzung wird im Cache der Instanz gehalten. Alle Anfragen teilen sich
+  die übersetzten Programme; jeder VBXW-Prozess besitzt einen eigenen Cache.
+  Ändert sich die Seite oder ein eingebundenes Partial (geprüft über SHA-256,
+  Größe und Änderungszeit), wird beim nächsten Zugriff neu übersetzt. Ein
+  Neustart nach dem Bearbeiten einer Seite ist nicht nötig.
+- Gleichzeitige Erstzugriffe auf dieselbe Datei lösen nur eine Übersetzung aus.
+  Laufende Anfragen arbeiten mit der Fassung weiter, mit der sie begonnen
+  haben. Der Cache enthält nur Programme, keine ausgeführten Ergebnisse.
+- Jede Anfrage führt das Programm in einer eigenen VM mit eigenen
+  Seitenvariablen aus. Bis zu `request.max_concurrent` Anfragen laufen direkt
+  parallel; ein langsamer Netzaufruf blockiert andere Anfragen nicht.
 - Fehler in einem Block führen zu `500`. Einzelheiten mit der Zeile der
   HTML-Seite stehen im Protokoll, nicht im Antworttext.
 
-Ein kompiliertes Programm (`.vbb`) wird nicht benötigt.
+Mit `preload.enabled: true` werden passende Seiten beim Start im Hintergrund
+übersetzt, ohne VBX-Code auszuführen. `preload.patterns` enthält relative
+Glob-Muster innerhalb des Dokumentenverzeichnisses; ohne Angabe gelten
+`*.html` und `*.htm` im Wurzelverzeichnis. Die Vorübersetzung blockiert den
+Serverstart nicht; Fehler einzelner Dateien werden protokolliert.
 
-## 4. Konfiguration und Kommandozeile
+### 3.7 Sessions, Anmeldung und CSRF-Schutz
 
-Alle Servereinstellungen stehen in einer zentralen `config.json`.
-Kommandozeilenparameter für einzelne Servereinstellungen wie Port,
-Dokumentenverzeichnis oder TLS gibt es nicht.
+Sessions liegen nur im Arbeitsspeicher des Prozesses. Die Lebensdauer beträgt
+standardmäßig 30 Minuten (`session.timeout`) und verlängert sich bei jedem
+Zugriff. Es werden höchstens 4096 Sessions gehalten; bei Erreichen der Grenze
+wird die am längsten unbenutzte Session verdrängt. Das Session-Cookie heißt
+`VBXSID`, ist `HttpOnly` und `SameSite=Lax`; über TLS erhält es das Flag
+`Secure`. Mehrere VBXW-Prozesse teilen keine Sessions.
+
+- `web.SessionStart`, `web.SessionID`, `web.SessionGet`, `web.SessionSet`,
+  `web.SessionDelete`, `web.SessionClear`, `web.SessionDestroy` und
+  `web.SessionRegenerate` steuern Sessions.
+- `web.Login`, `web.Logout`, `web.User` und `web.IsLoggedIn` verwalten eine
+  Anmeldung in der Session und erneuern beim Anmelden die Session-ID.
+  Berechtigungen und Passwortprüfung bleiben Aufgabe der Seite; für
+  Passwörter steht das optionale Modul `password` (Argon2id) bereit.
+- `request.csrf` aktiviert die zentrale CSRF-Prüfung (Standard `true`). Sie
+  gilt für `POST`, `PUT`, `PATCH` und `DELETE`; `GET`, `HEAD` und `OPTIONS`
+  sind ausgenommen. Fehlt der Token oder ist er ungültig, lehnt VBXW die
+  Anfrage vor der Seitenausführung mit `403` ab. Tokens aus Query-Parametern
+  werden nicht akzeptiert.
+- Formulare geben den Token mit `web.CSRFField()` aus; AJAX sendet ihn im
+  Header `X-CSRF-Token`. `web.CSRFToken()` und `web.CSRFValid()` stehen für
+  Sonderfälle bereit.
+- Uploads werden über `web.Upload` gelesen und mit `web.UploadSave` gespeichert.
+  Dateinamen werden bereinigt, vorhandene Dateien nie überschrieben.
+  Multipart-Anfragen sind auf 1000 Teile begrenzt; die Gesamtgröße begrenzt
+  `request.max_body`.
+
+### 3.8 Templates
+
+`web.Render(templateText, data)` rendert ein HTML-Template mit
+`html/template`; dynamische Werte werden kontextabhängig escaped.
+`web.RenderFile(path, data)` lädt das Template aus einer Datei. Für eigene
+HTML-Ausgaben steht `web.Html` bereit; `web.Write` gibt Text unverändert aus.
+
+## 4. Konfiguration
 
 ### 4.1 Beispiel
 
@@ -306,196 +366,121 @@ Dokumentenverzeichnis oder TLS gibt es nicht.
     "timeout": "10s"
   },
   "logging": {
-    "level": "info"
+    "level": "info",
+    "directory": "logs"
+  },
+  "preload": {
+    "enabled": false
   }
 }
 ```
 
-Ein vollständiges, lauffähiges Beispiel liegt unter `beispiele/vbxw-demo/`.
-Es enthält eine Startseite, einen Session-Zähler, eine Teilaktualisierung per
-Fragment/AJAX, ein Kontaktformular mit Validierung, gemeinsame Partials und ein
-statisches Stylesheet. Start aus dem Repository-Stamm:
+### 4.2 Bereiche und Standardwerte
 
-```bash
-go run ./cmd/vbxw -config beispiele/vbxw-demo/config.json
-```
+| Bereich | Einstellung | Bedeutung | Standard |
+|---|---|---|---|
+| `server` | `root` | Dokumentenverzeichnis | `./www` |
+| `server` | `address` | Bind-Adresse | `0.0.0.0` |
+| `server` | `port` | Port; `0` wählt `80` ohne TLS bzw. `443` mit TLS | `0` |
+| `server.tls` | `enabled` | TLS aktivieren | `false` |
+| `server.tls` | `cert` | Zertifikatsdatei (PEM) | – |
+| `server.tls` | `key` | privater Schlüssel (PEM) | – |
+| `server.tls` | `pqc` | hybrider PQC-Schlüsselaustausch (`true`), nur klassisch (`false`) oder Go-Standard (fehlt) | – |
+| `session` | `timeout` | Lebensdauer einer Session | `30m` |
+| `request` | `max_body` | maximale Größe des Anfragetexts in Bytes | `1048576` |
+| `request` | `max_concurrent` | gleichzeitig ausgeführte Seitenanfragen | `64` |
+| `request` | `csrf` | zentrale CSRF-Prüfung | `true` |
+| `security.ssrf` | `enabled` | SSRF-Schutz für ausgehende Zugriffe | `true` |
+| `security.ssrf` | `allow` | Ausnahmen als exakte Paare `IP:PORT` bzw. `[IPv6]:PORT` | leer |
+| `security.net` | `max_response_size` | maximale Größe ausgehender HTTP-Antworten im Speicher | `10mb` |
+| `security.net` | `max_download_size` | maximale Dateigröße für `net.Download` | `10mb` |
+| `shutdown` | `timeout` | Frist für geordnetes Beenden | `10s` |
+| `logging` | `level` | `debug`, `info`, `warning` oder `error` | `info` |
+| `logging` | `file` | optionale Logdatei; im Windows-Dienst Ereignisprotokoll, sonst `stderr` | – |
+| `logging` | `directory` | Log-Verzeichnis für `access.log` | Verzeichnis von `logging.file`, sonst `logs/` neben der Konfiguration |
+| `logging.rotation` | `type` | `size` oder `daily`; nur mit `logging.file` | – |
+| `logging.rotation` | `max_file_size` | maximale Dateigröße; bei `size` Pflicht, bei `daily` unzulässig | – |
+| `logging.rotation` | `max_files` | Zahl aufbewahrter Archive | `5` |
+| `fastcgi` | `network` | `unix`, `tcp` oder `inherit` | Linux/macOS `unix`, Windows `tcp` |
+| `fastcgi` | `address` | Socket-Pfad oder Loopback-`host:port` | Linux/macOS `vbxw-fcgi.sock`, Windows `127.0.0.1:9000` |
+| `fastcgi` | `socket_mode` | Rechte selbst angelegter Unix-Sockets (Oktalwert) | `0600` |
+| `preload` | `enabled` | Übersetzungscache beim Start vorfüllen | `false` |
+| `preload` | `patterns` | relative Glob-Muster im Dokumentenverzeichnis | `*.html`, `*.htm` im Wurzelverzeichnis |
 
-Danach ist die Demo unter `http://127.0.0.1:9080/` erreichbar.
+Wichtige Regeln:
 
-### 4.2 Bereiche
-
-| Bereich | Einstellung | Bedeutung |
-|---|---|---|
-| `server` | `root` | Dokumentenverzeichnis |
-| `server` | `address` | Bind-Adresse |
-| `server` | `port` | HTTP-/HTTPS-Port |
-| `server.tls` | `enabled` | TLS aktivieren |
-| `server.tls` | `cert` | Zertifikatsdatei (PEM) |
-| `server.tls` | `key` | Private Schlüsseldatei (PEM) |
-| `server.tls` | `pqc` | Hybriden PQC-Schlüsselaustausch aktivieren (`true`) oder auf klassische Verfahren beschränken (`false`); fehlt: Go-Standard |
-| `session` | `timeout` | Lebensdauer einer Session |
-| `request` | `max_body` | Maximale Größe des Request-Bodys in Bytes |
-| `request` | `max_concurrent` | Maximale Zahl gleichzeitig ausgeführter Seitenanfragen; Standard `64` |
-| `request` | `csrf` | Zentrale CSRF-Prüfung für `POST`, `PUT`, `PATCH` und `DELETE`; Standard `true` |
-| `security.ssrf` | `enabled` | SSRF-Schutz für ausgehende Netzwerkzugriffe; Standard `true` |
-| `security.ssrf` | `allow` | Ausnahmen für nicht öffentliche Ziele als exakte Paare `IP:PORT` bzw. `[IPv6]:PORT`; Standard leer |
-| `security.net` | `max_response_size` | maximale Größe ausgehender HTTP-Antworten im Speicher als Byte-Wert oder mit Einheit `b`, `kb`, `mb`, `gb` (Groß-/Kleinschreibung unkritisch); Standard `10mb` |
-| `security.net` | `max_download_size` | maximale Dateigröße für `net.Download` als Byte-Wert oder mit Einheit `b`, `kb`, `mb`, `gb`; Standard `10mb` |
-| `shutdown` | `timeout` | Frist für geordnetes Beenden |
-| `logging` | `level` | `debug`, `info`, `warning` oder `error` |
-| `logging` | `file` | optionale Logdatei; relative Pfade beziehen sich auf die `config.json`; fehlt: bisheriges Ziel (Windows-Dienst Ereignisprotokoll, sonst `stderr`) |
-| `logging.rotation` | `type` | automatische Rotation: `size` (Größe) oder `daily` (Tageswechsel); nur zusammen mit `logging.file` |
-| `logging.rotation` | `max_file_size` | maximale Größe der aktiven Datei in Bytes; bei `size` Pflicht, bei `daily` unzulässig |
-| `logging.rotation` | `max_files` | Zahl aufbewahrter Archive; Standard `5` |
-| `fastcgi` | `network` | FastCGI-Endpunkt: `unix`, `tcp` oder `inherit`; optional, nur im FastCGI-Betrieb verwendet |
-| `fastcgi` | `address` | Unix-Socket-Pfad (relativ zur `config.json` möglich) oder Loopback-`host:port`; bei `inherit` leer |
-| `fastcgi` | `socket_mode` | Dateirechte selbst angelegter Unix-Sockets, z. B. `0600` oder `0660`; Standard `0600` |
-
-### 4.3 Standardwerte und Pfade
-
-- Bind-Adresse: `0.0.0.0`
-- Port: `0` bedeutet Standardport; ohne TLS `80`, mit TLS `443`. Ein
-  ausdrücklich konfigurierter Port hat Vorrang.
-- Dokumentenverzeichnis: `./www`
-- Session-Lebensdauer: `30m`
-- Maximale Request-Größe: `1048576` Bytes
-- Maximale gleichzeitige Seitenausführungen: `64`
-- Multipart-Anfrage: höchstens 1000 Formularfelder und Dateien zusammen
-- CSRF-Prüfung: aktiviert (mit `request.csrf: false` ausdrücklich abschaltbar)
-- SSRF-Schutz: aktiviert mit leerer Allowlist (mit `security.ssrf.enabled: false`
-  ausdrücklich abschaltbar). Öffentliche Ziele bleiben erreichbar; private,
-  lokale, reservierte und Cloud-Metadaten-Ziele sind ohne exakte Freigabe
-  blockiert. Gilt im Standalone- und FastCGI-Betrieb.
-- Begrenzung ausgehender HTTP-Antworten: `security.net.max_response_size` und
-  `security.net.max_download_size` stehen jeweils auf `10mb`
-  (`10485760` Bytes). Ungültige, leere, negative oder `0`-Werte verhindern den
-  Start.
-- Shutdown-Frist: `10s`
-- Log-Level: `info`
-- Logdatei: nicht gesetzt; ohne `logging.file` bleibt das bisherige Ziel
-  erhalten (Windows-Dienst: Ereignisprotokoll, sonst `stderr` bzw. im
-  Container `stdout`/`stderr`). Fehlt `logging.rotation`, wird die Datei
-  unbegrenzt fortgeschrieben; Elternverzeichnisse werden beim Start angelegt.
-- `server.tls.pqc` fehlt: Das TLS-Verhalten bleibt unverändert; es gelten die
-  Standardwerte der verwendeten Go-Version. Ab Go 1.24 enthält der Standard
-  bereits den hybriden Schlüsselaustausch `X25519MLKEM768`.
+- Größenangaben wie `10mb` akzeptieren Bytes oder Einheiten `b`, `kb`, `mb`,
+  `gb` (Groß-/Kleinschreibung unkritisch). Ungültige, leere, negative oder
+  `0`-Werte verhindern den Start.
 - Relative Pfade (`server.root`, `server.tls.cert`, `server.tls.key`,
-  `logging.file` und bei `fastcgi.network: "unix"` auch `fastcgi.address`)
-  beziehen sich auf das Verzeichnis der Konfigurationsdatei. Damit startet ein
-  Dienst unabhängig vom Arbeitsverzeichnis.
-- FastCGI-Endpunkt: Ohne eigenen Bereich gilt auf Linux/macOS `unix` mit
-  `vbxw-fcgi.sock` (relativ zur `config.json`), auf Windows `tcp` mit
-  `127.0.0.1:9000`. `fastcgi.socket_mode` ist standardmäßig `0600`. Ein
-  vorhandener Standalone-Betrieb ignoriert den optionalen `fastcgi`-Bereich.
-- Für lokale Entwicklung kann `server.address` auf `127.0.0.1` gesetzt werden.
+  `logging.file`, `logging.directory` und bei `fastcgi.network: "unix"` auch
+  `fastcgi.address`) beziehen sich auf das Verzeichnis der Konfigurationsdatei.
+  Dadurch startet ein Dienst unabhängig vom Arbeitsverzeichnis.
 - Die Datei wird beim Start vollständig eingelesen und geprüft. Unbekannte
   Felder, ungültige Werte, fehlende Verzeichnisse und fehlerhafte TLS-Dateien
   verhindern den Start mit einer verständlichen Meldung. Änderungen werden
-  erst nach einem Neustart übernommen; ein automatisches Nachladen gibt es
-  nicht.
+  erst nach einem Neustart übernommen.
+- Für lokalen Betrieb `server.address` auf `127.0.0.1` setzen. Für
+  Netzwerkbetrieb TLS über `server.tls` aktivieren.
+- Multipart-Anfragen sind zusätzlich auf 1000 Formularfelder und Dateien
+  zusammen begrenzt.
+- Welche Felder im Container über `VBXW_*`-Umgebungsvariablen steuerbar sind,
+  zeigt der Abgleich in [`VBXW-Docker.md`](VBXW-Docker.md#abgleich-mit-configjson).
 
-Protokollierung mit Logdatei:
-
-```json
-"logging": {
-  "level": "info",
-  "file": "logs/vbxw.log",
-  "rotation": {
-    "type": "size",
-    "max_file_size": 10485760,
-    "max_files": 5
-  }
-}
-```
-
-- `logging.file` ist optional. Ist die Datei gesetzt, werden alle Meldungen der
-  Stufe `logging.level` in die Datei geschrieben. Im Vordergrundbetrieb bleiben
-  die Ausgaben auf `stderr` (bzw. im Container `stdout`/`stderr`) zusätzlich
-  erhalten. Im Windows-Dienst erhält das Ereignisprotokoll zusätzlich nur noch
-  Warnungen und Fehler, damit Zugriffszeilen es nicht anfüllen.
-- `logging.rotation.type: "size"` rotiert vor dem Schreibvorgang, sobald die
-  aktive Datei `max_file_size` Bytes überschreiten würde. `max_file_size` ist
-  bei `size` Pflicht.
-- `logging.rotation.type: "daily"` rotiert beim Tageswechsel (lokale Zeit),
-  auch ohne neuen Schreibvorgang; `max_file_size` ist dabei unzulässig. Eine
-  leere Datei wird nicht archiviert.
-- `max_files` begrenzt die Zahl der Archive (Standard `5`). Die aktive Datei
-  behält ihren Namen. Archive erhalten den Rotationszeitpunkt und enden auf
-  `.bak`, z. B. `vbxw_20261222_073000.log.bak`; bei mehreren Rotationen in
-  derselben Sekunde ergänzt ein dreistelliger Zähler den Namen.
-- `logging.rotation` ohne `logging.file`, unbekannte Rotationsarten, negative
-  Werte oder ein Verzeichnis als `logging.file` werden beim Laden abgelehnt.
-
-### 4.4 TLS-Prüfung und PQC
+### 4.3 TLS und PQC
 
 Bei `server.tls.enabled: true` müssen Zertifikat und Schlüssel vorhanden,
-lesbar und paarweise gültig sein. Geprüft wird mit `tls.LoadX509KeyPair`;
-ein Fehler verhindert den Serverstart. Ist TLS deaktiviert, dürfen `cert` und
-`key` nicht gesetzt sein.
+lesbar und paarweise gültig sein; ist TLS deaktiviert, dürfen `cert` und `key`
+nicht gesetzt sein. VBXW nutzt ausschließlich `crypto/tls` aus der
+Go-Standardbibliothek und lässt TLS 1.2 als Mindestversion zu.
 
-Der Schlüsselaustausch wird über `server.tls.pqc` gesteuert:
+`server.tls.pqc` steuert den Schlüsselaustausch:
 
-| Wert | Verhalten |
-|---|---|
-| fehlt | Go-Standard bleibt unverändert |
-| `true` | hybride PQC-Verfahren und klassische Verfahren werden angeboten |
-| `false` | ausschließlich klassische Verfahren werden angeboten |
+- fehlt: Go-Standard bleibt unverändert
+- `true`: hybride PQC-Verfahren (bevorzugt `X25519MLKEM768`) und klassische
+  Verfahren werden angeboten
+- `false`: ausschließlich klassische Verfahren werden angeboten
 
-- Bei `true` bietet VBXW die von Go unterstützten hybriden Verfahren an. Das
-  bevorzugte Verfahren ist `X25519MLKEM768`; zusätzlich bleiben die übrigen
-  Go-Standardverfahren und die klassischen Kurven verfügbar.
-- Bei `false` werden `X25519MLKEM768` und die weiteren hybriden Verfahren
-  ausdrücklich nicht angeboten. Klassische Verbindungen mit `X25519`,
-  P-256, P-384 und P-521 funktionieren unverändert.
-- Klassische Verfahren nutzen ECDHE über X25519 oder die NIST-Kurven P-256,
-  P-384 und P-521. Hybride Verfahren kombinieren einen klassischen
-  ECDHE-Anteil mit ML-KEM; bei `X25519MLKEM768` müssten beide Teile gebrochen
-  werden, um den Sitzungsschlüssel zu ermitteln.
-- Fehlt der Parameter, setzt VBXW keine eigenen Vorgaben. Damit bleibt das
-  bisherige Verhalten einschließlich der Go-Standardwerte erhalten.
-- Der hybride Schlüsselaustausch wird mit TLS 1.3 ausgehandelt. Klassische
-  Clients und TLS 1.2 bleiben kompatibel, weil VBXW weiterhin TLS 1.2 als
-  Mindestversion zulässt.
-- `pqc` wirkt nur bei aktiviertem HTTPS. Bei `server.tls.enabled: false` wird
-  der Wert ignoriert.
-- PQC betrifft ausschließlich den Schlüsselaustausch. Zertifikate und ihre
-  Signaturen bleiben unverändert; eine Umstellung auf quantenresistente
-  Zertifikatssignaturen ist nicht Bestandteil dieser Ausbaustufe.
-- Go 1.27 unterstützt mit ML-DSA (FIPS 204) bereits quantenresistente
-  Zertifikatssignaturen. VBXW lässt die bestehende
-  X.509-/PEM-Zertifikatsverwaltung dennoch unverändert; eine spätere Umstellung
-  setzt passende Zertifikate und Client-Unterstützung voraus.
-- Es werden keine zusätzlichen Kryptografie-Bibliotheken benötigt. VBXW nutzt
-  ausschließlich `crypto/tls` aus der Go-Standardbibliothek.
-- Das tatsächlich ausgehandelte Verfahren steht bei HTTPS-Anfragen im
-  Protokoll als `tls_version` und `tls_curve`.
+Zertifikate und ihre Signaturen bleiben von `pqc` unberührt.
 
-Die PQC-Unterstützung wird durch echte TLS-Handshakes in
-`vbxw/server_test.go` geprüft:
+### 4.4 Protokollierung und Access-Log
 
-- `pqc: true`: Ein Client, der ausschließlich `X25519MLKEM768` anbietet,
-  handelt dieses Verfahren mit TLS 1.3 aus. Ein klassischer P-256-Client
-  verbindet sich weiterhin mit TLS 1.2.
-- `pqc: false`: Clients, die ausschließlich ein hybrides Verfahren anbieten,
-  scheitern am Handshake. Klassische Clients verbinden sich erfolgreich, und
-  es wird kein hybrides Verfahren ausgehandelt.
-- Fehlender Parameter: Das Go-Standardverhalten bleibt erhalten; sowohl ein
-  PQ-only-Client als auch ein klassischer Client verbinden sich erfolgreich.
+- `logging.file` ist optional. Ist die Datei gesetzt, werden alle Meldungen
+  der Stufe `logging.level` hineingeschrieben; im Vordergrundbetrieb bleiben
+  Ausgaben auf `stderr` (im Container `stdout`/`stderr`) erhalten. Im
+  Windows-Dienst erhält das Ereignisprotokoll zusätzlich Warnungen und Fehler.
+- `logging.rotation.type: "size"` rotiert vor dem Schreibvorgang, sobald die
+  aktive Datei `max_file_size` Bytes überschreiten würde.
+- `logging.rotation.type: "daily"` rotiert beim Tageswechsel (lokale Zeit);
+  `max_file_size` ist dabei unzulässig.
+- Archive erhalten den Rotationszeitpunkt und enden auf `.bak`, z. B.
+  `vbxw_20261222_073000.log.bak`; `max_files` begrenzt ihre Zahl (Standard
+  `5`). `logging.rotation` gilt ausschließlich für `logging.file` und wird
+  ohne `logging.file` abgelehnt.
+- Jede Instanz schreibt ein eigenständiges `access.log` in das Log-Verzeichnis.
+  Jede abgeschlossene Anfrage erzeugt genau eine Zeile im Key-Value-Format
+  mit Zeitstempel (UTC), `method`, `path` (ohne Query-String), `status`,
+  `bytes` und `duration`. Fehlerantworten und Panik-Antworten (`500`) werden
+  ebenfalls erfasst.
+- Nicht erfasst werden Client-IP, Query-Strings, Cookies, Session-IDs,
+  Authorization-Header, Formulardaten, User-Agent und Referer. Zugriffszeilen
+  gelangen nicht ins Betriebslog und Betriebsmeldungen nicht ins `access.log`.
+- `access.log` wird derzeit nicht automatisch rotiert; `logging.rotation`
+  betrifft nur `logging.file`. Das Log-Verzeichnis und seine Elternverzeichnisse
+  werden beim Start angelegt.
+- Im Windows-Dienst schreibt VBXW ins Ereignisprotokoll bzw. in `logging.file`;
+  unter Linux/macOS landen Vordergrundmeldungen auf `stderr` (systemd-Journal
+  bzw. launchd-Protokoll). Im Container gilt `VBXW_LOG_TARGET`.
 
-Einschränkung: Die automatisierten Tests verwenden den TLS-Client der
-Go-Standardbibliothek. Reale Browser werden nicht automatisiert gestartet; ihre
-Kompatibilität folgt aus dem unveränderten TLS-1.2-Mindeststandard und den
-klassischen Rückfallverfahren.
-
-### 4.5 Kommandozeile
+## 5. Kommandozeile
 
 | Aufruf | Funktion |
 |---|---|
 | `vbxw` | Server im Standalone-Betrieb mit `config.json` starten |
-| `vbxw -mode fastcgi` | FastCGI-Responder mit dem `fastcgi`-Bereich der Konfiguration starten |
+| `vbxw -mode fastcgi` | FastCGI-Responder mit dem `fastcgi`-Bereich starten |
+| `vbxw -config <datei>` | alternative Konfigurationsdatei verwenden |
 | `vbxw -h` | Hilfe anzeigen |
 | `vbxw -version` | Version anzeigen |
-| `vbxw -config <datei>` | Alternative Konfigurationsdatei verwenden |
 | `vbxw install` | Betriebssystemdienst installieren (Standard: Standalone; mit `-mode fastcgi` als FastCGI-Responder) |
 | `vbxw uninstall` | Betriebssystemdienst entfernen |
 | `vbxw start` | Dienst starten |
@@ -504,7 +489,7 @@ klassischen Rückfallverfahren.
 | `vbxw-fcgi [-config <datei>]` | eigenständiges FastCGI-Startprogramm (unter Windows ohne Dienstintegration) |
 | `vbxw-fcgi -version` | Version von `vbxw-fcgi` anzeigen |
 
-Beispiel:
+Beispiele:
 
 ```bash
 vbxw -config /etc/vbxw/config.json
@@ -513,690 +498,221 @@ vbxw install -config /etc/vbxw/config.json -mode fastcgi
 vbxw-fcgi -config /etc/vbxw/config.json
 ```
 
-Ohne Befehl wird der Server gestartet; ohne `-mode` bleibt es beim bisherigen
-Standalone-Betrieb. Fehlt die Standarddatei `config.json`, bricht `vbxw` mit
-einer Meldung ab. Die Dienstbefehle hinterlegen bei der Installation den
-vollständigen Pfad der Konfigurationsdatei dauerhaft. `vbxw install` richtet
-ohne `-mode` den Standalone-Start ein und mit `-mode fastcgi` den
-FastCGI-Responder (`<vbxw> -config <datei> -mode fastcgi`); `-mode` ist nur
-beim Serverstart und bei `install` zulässig. Beispiele für FastCGI-Dienste und
-systemd-Socket-Aktivierung stehen in [VBXW-FastCGI.md](VBXW-FastCGI.md).
+- Ohne Befehl wird der Server gestartet; ohne `-mode` im Standalone-Betrieb.
+  Fehlt die Standarddatei `config.json`, bricht `vbxw` mit einer Meldung ab.
+- Optionen akzeptieren auch `--config`, `--mode`, `--help` und `--version`
+  sowie die Schreibweise `-config=<datei>`.
+- `-mode` ist nur beim Serverstart und bei `install` zulässig.
+- Die Dienstbefehle benötigen in der Regel erhöhte Rechte. `install`
+  hinterlegt den vollständigen Pfad der Konfigurationsdatei dauerhaft;
+  `uninstall`, `start`, `stop` und `status` arbeiten über den jeweiligen
+  Dienstmanager.
+- Unter Windows wird bei `install` und jedem Dienststart die Ereignisquelle
+  `vbxw` registriert, sodass Ereignis-IDs 1 bis 3 lesbare Beschreibungen
+  anzeigen.
+- Unter Linux empfiehlt sich für FastCGI-Dienste zusätzlich systemd-Socket-
+  Aktivierung (`StandardInput=socket` und `fastcgi.network: "inherit"`).
+- Werte in der Konfiguration können nicht über Kommandozeilenparameter
+  überschrieben werden.
 
-### 4.6 Containerbetrieb
-
-Das Dockerfile setzt `VBXW_CONTAINER=1`. In diesem Modus liest VBXW
-ausschließlich die folgenden Umgebungsvariablen; `config.json` und `-config`
-werden nicht ausgewertet. Ohne die Kennzeichnung bleiben die Variablen
-wirkungslos.
-
-| Variable | Standard | Bedeutung |
-|---|---|---|
-| `VBXW_BIND` | `0.0.0.0` | Bind-Adresse |
-| `VBXW_HTTP_PORT` | `80` | interner HTTP-Port |
-| `VBXW_HTTPS_PORT` | `443` | interner HTTPS-Port |
-| `VBXW_WEBROOT` | `/var/www/vbxw` | Dokumentenverzeichnis |
-| `VBXW_TLS_ENABLED` | `false` | TLS aktivieren |
-| `VBXW_TLS_CERT` | – | Zertifikatsdatei (PEM) |
-| `VBXW_TLS_KEY` | – | privater Schlüssel (PEM) |
-| `VBXW_TLS_PQC` | – | hybrider PQC-Schlüsselaustausch (`true`/`false`); fehlt: Go-Standard |
-| `VBXW_LOG_LEVEL` | `info` | `debug`, `info`, `warning` oder `error` |
-| `VBXW_LOG_TARGET` | `stdout` | `stdout` oder `stderr` |
-| `VBXW_REQUEST_MAX_CONCURRENT` | `64` | maximale Zahl gleichzeitig ausgeführter Seitenanfragen |
-| `VBXW_FASTCGI_NETWORK` | `unix` | `unix`, `tcp` oder `inherit` |
-| `VBXW_FASTCGI_ADDRESS` | `/var/lib/vbxw/fastcgi.sock` | Socket-Pfad oder Loopback-Adresse; bei `tcp` Standard `127.0.0.1:9000`, bei `inherit` leer |
-| `VBXW_FASTCGI_SOCKET_MODE` | `0600` | Rechte eines selbst angelegten Unix-Sockets (z. B. `0660`) |
-
-- Bei aktiviertem TLS sind Zertifikat und Schlüssel Pflicht und werden wie im
-  nativen Betrieb geprüft. Ohne TLS werden beide Variablen ignoriert, damit
-  eine Compose-Datei für Reverse-Proxy-Betrieb unverändert bleibt.
-- `VBXW_TLS_PQC` entspricht `server.tls.pqc`. Ohne die Variable bleibt das
-  Go-Standardverhalten erhalten; ohne aktiviertes TLS wird der Wert ignoriert.
-- Die internen Standardports sind `80`/`443` wie im nativen Betrieb. Ein
-  ausdrücklich gesetzter Wert hat Vorrang; `0` bedeutet Standardport. Der
-  Container läuft unprivilegiert; Compose erlaubt das Binden der Ports über
-  `net.ipv4.ip_unprivileged_port_start=0`.
-- Bei TLS lauscht VBXW auf dem HTTP- und dem HTTPS-Port. Der HTTP-Listener
-  bleibt für Healthcheck und Reverse-Proxy-Betrieb erreichbar.
-- Session-Laufzeit, Request-Größe und CSRF verwenden im Container die
-  Standardwerte; dafür gibt es keine `config.json`. Die maximale Zahl
-  gleichzeitiger Seitenausführungen lässt sich über
-  `VBXW_REQUEST_MAX_CONCURRENT` setzen.
-- `GET /healthz` antwortet im Containerbetrieb mit `200` und `ok`.
-- Das Image enthält `vbxw` und `vbxw-fcgi`. Der Standard-Entrypoint bleibt der
-  Standalone-Server `vbxw`. Für FastCGI wird der Start ausdrücklich umgestellt,
-  z. B. mit `command: ["/usr/local/bin/vbxw", "-mode", "fastcgi"]` oder
-  `entrypoint: ["/usr/local/bin/vbxw-fcgi"]`; `-config` bleibt im
-  Containerbetrieb wirkungslos.
-- Ein FastCGI-Port wird **nicht** über `ports:` veröffentlicht und nicht an
-  eine externe Adresse gebunden. Der Standard-Socket liegt im beschreibbaren
-  Volume `/var/lib/vbxw`. Für einen getrennten nginx-Container wird ein
-  gemeinsames Socket-Volume (z. B. auf `/run/vbxw`) eingebunden,
-  `VBXW_FASTCGI_ADDRESS=/run/vbxw/fastcgi.sock` gesetzt und der Zugriff über
-  passende `uid`/`gid` sowie `VBXW_FASTCGI_SOCKET_MODE=0660` geregelt.
-
-### 4.7 FastCGI-Betrieb
-
-FastCGI ist ein zusätzlicher Betriebsmodus für den Betrieb hinter Apache oder
-nginx. Der Standalone-Betrieb bleibt unverändert. Beide Wege verwenden
-denselben Core: `vbxw/vbxhtml` übersetzt die Anfrage und ruft ausschließlich
-`Site.Handle` mit `web.Request`/`web.Response` auf. FastCGI-spezifische Logik
-liegt nur im Transportübergang. Die vollständigen Sicherheits- und
-Betriebsentscheidungen stehen in
-[VBXW-FastCGI.md](VBXW-FastCGI.md).
-
-#### Architektur und Start
-
-- `vbxw -mode fastcgi -config <datei>` oder `vbxw-fcgi -config <datei>` startet
-  einen FastCGI-Responder auf Basis von Go `net/http/fcgi` (`FCGI_RESPONDER`).
-- Der Transport übersetzt FastCGI-Parameter und Body in einen
-  `http.Request`; `Site.ServeHTTP` delegiert dynamische Seiten unverändert an
-  `Site.Handle`.
-- `vbxw.Recover` und `vbxw.LogRequests` umschließen auch den FastCGI-Handler.
-  Paniken werden mit Aufrufstapel protokolliert und als `500` beantwortet; das
-  Zugriffsprotokoll maskiert vertrauliche Query-Parameter wie im
-  Standalone-Betrieb.
-- Die VBX-Ausführung läuft parallel bis zur Grenze
-  `request.max_concurrent`. Parallele FastCGI-Verbindungen und Multiplexing
-  werden nicht zusätzlich serialisiert; ein langsamer Netzaufruf blockiert
-  andere Anfragen nicht.
-- `vbxw-fcgi` übernimmt bei einer nativen Konfiguration ohne
-  `fastcgi`-Bereich weiterhin einen von `stdin` übergebenen Listener
-  (`inherit`), um bestehende Startskripte nicht zu brechen. Ein vorhandener
-  `fastcgi`-Bereich hat Vorrang; im Containerbetrieb gilt die
-  Umgebungskonfiguration.
-
-Beispiel für einen FastCGI-Endpunkt in `config.json`:
-
-```json
-{
-  "server": {
-    "root": "/var/www/vbxw",
-    "tls": { "enabled": false }
-  },
-  "fastcgi": {
-    "network": "unix",
-    "address": "/run/vbxw/fastcgi.sock",
-    "socket_mode": "0600"
-  },
-  "shutdown": {
-    "timeout": "10s"
-  }
-}
-```
-
-Die übrigen Einstellungen (`request.max_body`, `request.csrf`,
-`session.timeout`, `logging.level`) gelten unverändert wie im
-Standalone-Betrieb. Der `server`-Listener wird im FastCGI-Modus nicht geöffnet.
-
-#### HTTPS-Vertrauensregel
-
-`web.Request.Secure` und damit `web.Context.Secure`, das `Secure`-Flag von
-Session-Cookies (`VBXSID`) sowie die TLS-Kennzeichnung im Protokoll sind im
-FastCGI-Betrieb nur dann `true`, wenn der vorgeschaltete Webserver den
-FastCGI-Parameter exakt auf `HTTPS=on`, `HTTPS=ON` oder `HTTPS=1` setzt.
-
-- Clientseitig manipulierbare Header wie `X-Forwarded-Proto`, `X-Forwarded-SSL`,
-  `Forwarded`, `HTTPS` (als HTTP-Header `HTTP_HTTPS`) oder `REQUEST_SCHEME`
-  werden nicht als HTTPS-Nachweis verwendet.
-- Apache (ab 2.4.26) setzt im TLS-VirtualHost
-  `ProxyFCGISetEnvIf true HTTPS "on"` und im Klartext-VirtualHost
-  `ProxyFCGISetEnvIf true !HTTPS`.
-- nginx setzt ausschließlich `fastcgi_param HTTPS $https if_not_empty;`; bei
-  HTTP wird der Parameter damit weggelassen.
-- Ein falsch konfigurierter Webserver, der `HTTPS=on` auch über HTTP sendet,
-  verursacht `Secure`-Cookies über HTTP. Die Beispiele in
-  [VBXW-FastCGI.md](VBXW-FastCGI.md) schließen das aus.
-
-#### Parameterzuordnung und Fehler
-
-Die Übersetzung erfolgt über Go `net/http/fcgi` und
-`net/http/cgi.RequestFromMap`; die vollständige Zuordnungstabelle steht in
-[VBXW-FastCGI.md](VBXW-FastCGI.md). Die wichtigsten Regeln:
-
-- `REQUEST_METHOD` und ein gültiger `SERVER_PROTOCOL` sind Pflicht; fehlende
-  oder ungültige Angaben führen zu `500`, der Prozess bleibt für weitere
-  Anfragen nutzbar.
-- `REQUEST_URI` hat Vorrang vor `SCRIPT_NAME`/`PATH_INFO`/`QUERY_STRING`;
-  letztere dienen nur als Fallback, wenn `REQUEST_URI` fehlt oder leer ist.
-- `HTTP_HOST` wird zu `Host`; `REMOTE_ADDR`/`REMOTE_PORT` werden zu
-  `RemoteIP`/`RemoteAddr`; `HTTP_*` wird zu Headern (Unterstriche zu
-  Bindestrichen); `CONTENT_TYPE` und `CONTENT_LENGTH` werden übernommen.
-- `SCRIPT_FILENAME`, `SERVER_NAME` und `SERVER_PORT` werden nicht in
-  `web.Request` übernommen. VBXW löst Dateien selbst anhand von `server.root`
-  und `Path` auf.
-- Der Body wird über `FCGI_STDIN` gelesen und bereits beim Lesen durch
-  `request.max_body` begrenzt; eine Überschreitung ergibt `413`.
-- FastCGI-Parameter werden in einer Map gespeichert; bei doppelt gesendeten
-  Schlüsseln gewinnt der zuletzt gelesene Wert. Webserver sollten jeden
-  Schlüssel genau einmal senden.
-
-#### Endpunktschutz
-
-FastCGI Version 1 bietet keine native Authentifizierung und keine
-Transportverschlüsselung. Der Endpunkt ist deshalb ausschließlich lokal zu
-halten:
-
-- **Unix Domain Socket ist der bevorzugte Betriebsweg.** Der Socket liegt
-  außerhalb des Dokumentenverzeichnisses und wird mit `socket_mode` angelegt;
-  Standard `0600` erlaubt nur dem VBXW-Benutzer Zugriff. Für Webserver unter
-  anderem Benutzer ist eine gemeinsame Gruppe mit `0660` oder eine passende ACL
-  vorgesehen.
-- **TCP ist nur an Loopback zulässig** (`127.0.0.0/8` oder `::1`). Hostnamen
-  wie `localhost` werden nicht akzeptiert. `0.0.0.0`, `::` und LAN-Adressen
-  werden bei der Konfigurationsprüfung abgelehnt.
-- **`inherit`** übernimmt einen bereits geöffneten Listener von `stdin`, etwa
-  durch systemd-Socket-Aktivierung oder Apache `fcgistarter`. In diesem Fall
-  legt der übergebende Dienst die Rechte fest.
-- Eine belegte Adresse führt zu einem Startfehler. Ein vorhandener Socket wird
-  nur entfernt, wenn er tatsächlich ein Socket ist und keine Verbindung
-  annimmt; andere Dateien werden nicht gelöscht. Ein selbst angelegter
-  Unix-Socket wird beim Beenden entfernt.
-
-Linux: Empfohlen ist ein eigener Benutzer `vbxw`, ein Socket unter
-`/run/vbxw/` und entweder eine gemeinsame Gruppe mit `socket_mode: "0660"`
-oder systemd-Socket-Aktivierung. Ein vollständiges Beispiel für
-`.socket`/`.service` steht in [VBXW-FastCGI.md](VBXW-FastCGI.md).
-
-Windows: Standard ist `tcp` mit `127.0.0.1:9000` oder `[::1]:9000`. Der Port
-wird nicht in der Windows-Firewall freigegeben und nicht nach außen
-veröffentlicht. Unix-Sockets unter Windows sind nur mit ausdrücklich geprüfter
-Webserver- und ACL-Unterstützung zu verwenden. `vbxw install -mode fastcgi`
-registriert den FastCGI-Dienst direkt (Dienstkommandozeile
-`vbxw -config <datei> -mode fastcgi`); alternativ kann die Dienstkommandozeile
-mit `sc.exe create` gesetzt werden (siehe [VBXW-FastCGI.md](VBXW-FastCGI.md)).
-`vbxw-fcgi` ist unter Windows nicht dienstfähig, sondern für den
-Vordergrund-/Vorschaltbetrieb gedacht.
-
-Docker: Das Image enthält `vbxw` und `vbxw-fcgi`; der Standard-Entrypoint
-bleibt der Standalone-Server. Für FastCGI wird der Start ausdrücklich
-umgestellt (`command: ["/usr/local/bin/vbxw", "-mode", "fastcgi"]` oder
-`entrypoint: ["/usr/local/bin/vbxw-fcgi"]`). Ein FastCGI-Port wird niemals
-über `ports:` veröffentlicht. Bevorzugt ist ein gemeinsames Socket-Volume mit
-einem getrennten nginx-Container; alternativ kann nginx im selben
-Container-/Pod-Netzwerk über `127.0.0.1:9000` zugreifen. Getrennte
-Compose-Container erreichen sich nicht über Loopback.
-
-#### Apache- und nginx-Beispiele
-
-Die vollständigen, sicheren VirtualHost- bzw. Server-Beispiele stehen in
-[VBXW-FastCGI.md](VBXW-FastCGI.md#5-sichere-konfigurationsbeispiele). Die
-Kernstücke:
-
-Apache (2.4.26 oder neuer, Module `mod_ssl`, `mod_proxy`, `mod_proxy_fcgi`):
-
-```apache
-# Nur im TLS-VirtualHost:
-ProxyFCGISetEnvIf true HTTPS "on"
-# Nur im Klartext-VirtualHost:
-ProxyFCGISetEnvIf true !HTTPS
-
-<FilesMatch "(?i)\.html?$">
-    SetHandler "proxy:unix:/run/vbxw/fastcgi.sock|fcgi://localhost/"
-</FilesMatch>
-```
-
-nginx:
-
-```nginx
-location ~* \.(html|htm)$ {
-    include fastcgi_params;
-    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-    fastcgi_param HTTPS $https if_not_empty;
-    fastcgi_pass unix:/run/vbxw/fastcgi.sock;
-}
-```
-
-In beiden Fällen liefert der Webserver statische Dateien direkt aus und leitet
-nur dynamische `.html`/`.htm`-Anfragen an VBXW weiter. Der Socket-Pfad muss zur
-`config.json` und den Benutzer-/Gruppenrechten passen. Die TCP-Variante lautet
-`proxy:fcgi://127.0.0.1:9000/` (Apache) bzw. `fastcgi_pass 127.0.0.1:9000;`
-(nginx) und ist nur an Loopback zulässig.
-
-Fertige Konfigurationsdateien für Apache und nginx, Beispielseiten, eine
-Unix-Socket-Variante und ein Docker-Compose-Beispiel (nginx mit gemeinsamem
-Socket-Volume) stehen in `beispiele/vbxw-fastcgi/` mit eigener
-[README](../beispiele/vbxw-fastcgi/README.md). Die Konfigurationen wurden am
-2026-12-22 unter Windows mit nginx 1.28.3 und Apache 2.4.72 über Loopback-TCP
-praktisch geprüft (HTML mit VBX, Index, statische Datei, `404`, `HEAD`).
-
-#### Shutdown
-
-Beim Beenden (`SIGINT`, `SIGTERM`, Windows-Dienst-Stopp oder Abbruch des
-Kontexts) gilt:
-
-1. Der Listener wird geschlossen; es werden keine neuen Verbindungen mehr
-   angenommen. Neue Anfragen auf bereits bestehenden Verbindungen werden mit
-   `503 Service Unavailable` abgelehnt.
-2. Laufende Handler dürfen bis `shutdown.timeout` abschließen.
-3. Läuft die Frist ab, während noch Handler aktiv sind, werden alle
-   Verbindungen geschlossen und `Serve` liefert `context.DeadlineExceeded`
-   (Exit-Code 1).
-4. Sobald keine Handler mehr laufen, werden verbliebene Leerlauf- und
-   Keep-Alive-Verbindungen nach einem kurzen Auslaufintervall von 100 ms
-   geschlossen und `Serve` liefert `nil` (Exit-Code 0). Die letzte Antwort
-   einschließlich `END_REQUEST` wird dabei noch vollständig übertragen.
-
-#### Sessions und verbleibende Einschränkungen
-
-- Sessions sind prozesslokal (In-Memory) wie im Standalone-Betrieb. Mehrere
-  VBXW-Prozesse hinter demselben Webserver teilen keine Sessions. Zulässig ist
-  daher ein Prozess oder ein Betrieb mit klebenden Verbindungen je Prozess.
-- FastCGI schützt den Endpunkt nicht selbst; der Schutz beruht vollständig auf
-  Unix-Socket-Rechten, Loopback-Bindung und Container-Isolation. Ein öffentlich
-  erreichbarer FastCGI-Endpunkt ist nicht vorgesehen.
-- Der FastCGI-Transport ist nicht TLS-verschlüsselt; TLS endet am Webserver.
-- Große Uploads sollten zusätzlich am Webserver begrenzt werden; VBXW begrenzt
-  den Body über `request.max_body` und antwortet bei Überschreitung mit `413`.
-- Die automatisierten Tests prüfen den FastCGI-Transport mit Go-Mitteln. Die
-  Einbindung in reales nginx 1.28.3 und Apache 2.4.72 wurde am 2026-12-22 unter
-  Windows über Loopback-TCP praktisch geprüft (`beispiele/vbxw-fastcgi/`); ein
-  automatisierter Integrationstest, Linux mit Unix-Socket/TLS und ein
-  Docker-Praxistest stehen noch aus.
-
-## 5. Serverkern
-
-
-### 5.1 Dateien und Routing
-
-- Angefragte Dateien werden aus dem Dokumentenverzeichnis ausgeliefert.
-- Ein Verzeichnis wird über eine vorhandene `index.html` bedient.
-- `.html` und `.htm` werden verarbeitet, alle übrigen Dateien statisch
-  ausgeliefert (`GET` und `HEAD`).
-- Dotfiles, Verzeichnislisten und Pfadausbrüche sind ausgeschlossen.
-  Symbolische Verknüpfungen dürfen das Dokumentenverzeichnis nicht verlassen.
-- Unbekannte Pfade: `404`; statische Dateien mit anderer Methode: `405` mit
-  `Allow`.
-
-Für eigene Handler steht zusätzlich der Router des Serverkerns bereit:
-
-```go
-server.Router().Get("/benutzer/:id", handler)
-server.Router().Post("/benutzer", handler)
-server.Router().Any("/*pfad", fallback)
-```
-
-- `:name` erfasst genau ein Pfadsegment.
-- `*name` erfasst den Rest des Pfades und muss am Ende stehen.
-- Ein Pfad ohne Platzhalter passt exakt.
-- Bekannter Pfad, falsche Methode: `405` mit `Allow`.
-- `OPTIONS` auf einen bekannten Pfad: `204` mit `Allow`.
-- `HEAD` fällt auf eine `GET`-Route zurück.
-- Pfadparameter werden pro Anfrage im Context abgelegt (`vbxw.Param`).
-
-### 5.2 Start und Beenden
-
-`Server.Start` öffnet die Bind-Adresse und bedient Anfragen in einer
-Goroutine. `Server.Serve(ctx)` startet den Server und beendet ihn geordnet,
-sobald `ctx` endet. `Server.Shutdown(ctx)` beendet ihn direkt. Die Frist für
-das Beenden steuert `Config.ShutdownTimeout`, in der Anwendung gesetzt aus
-`shutdown.timeout` der `config.json`.
-
-Signale werden in `cmd/vbxw` behandelt: `SIGINT` und `SIGTERM` lösen das
-geordnete Beenden aus. Im Windows-Dienstbetrieb übersetzt der
-Diensthandler die Befehle `Stop` und `Shutdown` des Service Control Managers
-in dieselbe Beendigung.
-
-### 5.3 Fehler und Paniken
-
-- `vbxw.Error` schreibt eine schlichte Antwort ohne interne Einzelheiten.
-- Paniken werden von der äußersten Middleware abgefangen, mit Aufrufstapel
-  protokolliert und als `500` beantwortet.
-- Ein Fehler in einem VBX-Block führt zu `500`; Einzelheiten stehen im
-  Protokoll, nicht im Antworttext.
-
-## 6. Betrieb
-
-### 6.1 Windows, Linux, macOS
-
-Der Serverkern `vbxw` baut ohne VBX-Abhängigkeit für Windows, Linux und macOS
-(amd64 und arm64; per Cross-Build geprüft). `cmd/vbxw` baut für Windows und
-Linux (amd64), ist aber nur auf amd64 lauffähig: Der JIT ist auf amd64
-beschränkt. Unter macOS scheitert der vollständige Build weiterhin an
-fehlenden `darwin`-Implementierungen in `stdlib`; die Dienstintegration über
-launchd ist im Paket `vbxw/service` vorbereitet.
-
-Die Dienstverwaltung ist von der Webserver-Implementierung getrennt und liegt
-in `vbxw/service`:
-
-| Betriebssystem | Umsetzung |
-|---|---|
-| Windows | Dienst über den Service Control Manager; Ereignisprotokoll und/oder Logdatei |
-| Linux | systemd-Unit mit `ExecStart=<vbxw> -config <pfad>` |
-| macOS | launchd-Daemon `com.vbx.vbxw` |
-| Docker | Vordergrundprozess ohne Dienstmanager |
-
-`vbxw install` hinterlegt den vollständigen Konfigurationspfad und richtet ohne
-`-mode` den Standalone-Start ein; mit `-mode fastcgi` startet der Dienst den
-FastCGI-Responder (`<vbxw> -config <pfad> -mode fastcgi`). `uninstall`, `start`,
-`stop` und `status` arbeiten über den jeweiligen Dienstmanager. Windows meldet
-Start, Stop und Shutdown an den SCM und protokolliert im Dienstbetrieb ins
-Windows-Ereignisprotokoll (oder mit `logging.file` in die Logdatei; Warnungen
-und Fehler gehen zusätzlich ins Ereignisprotokoll). Die Ereignisquelle `vbxw`
-wird bei `install` und bei jedem Dienststart idempotent mit
-`EventCreate.exe` als Nachrichtendatei registriert, sodass Ereignis-IDs 1 bis 3
-den übergebenen Meldungstext als Beschreibung anzeigen. Linux schreibt auf die
-Standardfehlerausgabe (systemd-Journal), macOS in die per launchd konfigurierte
-Protokolldatei; mit `logging.file` wird zusätzlich in die Datei geschrieben.
-Docker nutzt Standardausgabe und Standardfehler. `logging.file` legt
-Elternverzeichnisse an; im Windows-Dienst muss der Dienstbenutzer dort
-schreiben dürfen (Standarddienstkonto ist LocalSystem).
-
-Unter Linux empfiehlt sich für FastCGI-Dienste zusätzlich systemd-Socket-
-Aktivierung (`StandardInput=socket` in der Service-Unit und
-`fastcgi.network: "inherit"` in der Konfiguration); die vollständigen
-Beispiele stehen in [VBXW-FastCGI.md](VBXW-FastCGI.md).
-
-### 6.2 Docker
+## 6. Containerbetrieb
 
 Für den Containerbetrieb liegen `Dockerfile` und `compose.yaml` im
-Repository. Das Image zielt auf `linux/amd64` und läuft als unprivilegierter
-Benutzer. Das Dockerfile setzt `VBXW_CONTAINER=1`; VBXW liest dann die
-`VBXW_*`-Umgebungsvariablen und keine `config.json`.
-
-- Interne Standardports: HTTP `80`, HTTPS `443`; die Host-Ports in Compose
-  sind standardmäßig `9080` und `9443`. Der unprivilegierte Container bindet
-  die internen Ports über `net.ipv4.ip_unprivileged_port_start=0`.
-- Bei aktiviertem TLS lauscht VBXW auf beiden Ports: HTTP bleibt für
-  Healthcheck und Reverse-Proxy-Betrieb erreichbar, HTTPS liefert TLS.
-- `GET /healthz` antwortet mit `200` und `ok`; der Compose-Healthcheck nutzt
-  ihn.
-- Persistente Daten kommen aus Volumes: `./www` (read-only), `./data`
-  (persistent) und `./tls` (read-only, TLS-Dateien).
-- `stop_grace_period` ist größer als `shutdown.timeout`. Docker sendet
-  SIGTERM an VBXW als PID 1; der HTTP-Server wird geordnet beendet.
-- Der JIT belegt ausführbaren Speicher (`mmap` + `mprotect`). Das
-  Standard-seccomp-Profil von Docker erlaubt das; das Image läuft ohne
-  zusätzliche Capabilities und ohne privilegierten Modus.
-- Das Image enthält `vbxw` und `vbxw-fcgi`. Für FastCGI wird der Start
-  ausdrücklich umgestellt (z. B. `command: ["/usr/local/bin/vbxw", "-mode", "fastcgi"]`
-  oder `entrypoint: ["/usr/local/bin/vbxw-fcgi"]`). Ein FastCGI-Endpunkt wird
-  nicht über `ports:` veröffentlicht; bevorzugt wird ein gemeinsames
-  Socket-Volume mit einem getrennten nginx-Container (siehe Abschnitt 4.7 und
-  [VBXW-FastCGI.md](VBXW-FastCGI.md)).
+Repository. Das Image zielt auf `linux/amd64`, läuft als unprivilegierter
+Benutzer und enthält `vbxw` sowie `vbxw-fcgi`. Das Dockerfile setzt
+`VBXW_CONTAINER=1`; in diesem Modus liest VBXW ausschließlich die
+`VBXW_*`-Umgebungsvariablen. `config.json` und `-config` werden nicht
+ausgewertet.
 
 ```bash
+mkdir -p data tls
 docker compose up -d --build
 docker compose logs -f vbxw
 ```
 
-Nur `linux/amd64` ist vorgesehen; das Dockerfile baut ausschließlich für
-diese Plattform.
+Die Standardinhalte liegen im Repository unter `www/index.html`
+(„Willkommen bei VBXW“) und `errors/` mit den Standard-Fehlerseiten. Danach
+ist die Anwendung unter `http://127.0.0.1:9080/` und der Healthcheck unter
+`http://127.0.0.1:9080/healthz` erreichbar. Die vollständige Anleitung mit
+allen Umgebungsvariablen und Standardwerten, TLS/PQC, Volumes, Healthcheck,
+Fehlerseiten, FastCGI und Betriebsgrenzen steht in
+[`VBXW-Docker.md`](VBXW-Docker.md).
 
-## 7. Sicherheit
+## 7. FastCGI-Betrieb
 
-- Die Bind-Adresse ist standardmäßig `0.0.0.0`. Für einen rein lokalen Betrieb
-  `server.address` auf `127.0.0.1` setzen.
-- Für Netzwerkbetrieb TLS über `server.tls` aktivieren und die Standardports
-  beachten.
-- Im FastCGI-Betrieb gilt `Secure=true` ausschließlich bei FastCGI-Parameter
-  `HTTPS=on|ON|1` durch den kontrollierten Webserver; Client-Header wie
-  `X-Forwarded-Proto` oder `HTTPS` werden nicht ausgewertet. Der FastCGI-Endpunkt
-  bindet nur an Unix-Socket oder Loopback; externe TCP-Adressen werden
-  abgelehnt. Einzelheiten und sichere Apache-/nginx-Beispiele stehen in
-  [VBXW-FastCGI.md](VBXW-FastCGI.md).
-- Mit `server.tls.pqc: true` bietet VBXW den hybriden Schlüsselaustausch
-  `X25519MLKEM768` an und bleibt gleichzeitig mit klassischen Clients
-  kompatibel. `false` beschränkt den Schlüsselaustausch auf klassische
-  Verfahren. Zertifikate und ihre Signaturen bleiben davon unberührt.
-- `web.Write` gibt Text unverändert aus. Dynamische Inhalte über `web.Html`
-  oder `web.Render` einsetzen.
-- `web.Render` nutzt `html/template` mit kontextabhängigem Escaping.
-- Formularelemente escapen Attributwerte und Inhalte; ungültige
-  Attributnamen und Ereignisattribute wie `onclick` werden abgelehnt.
-- Sessions sind zufällige 128-Bit-IDs aus `crypto/rand`; das Cookie erhält bei
-  TLS das `Secure`-Flag.
-- Dateien werden nur aus dem Dokumentenverzeichnis ausgeliefert.
-- Fehlerantworten enthalten keine internen Details.
-- Der VBX-Code einer Seite läuft mit denselben Rechten wie der Serverprozess
-  und kann die Standardmodule (etwa `file.*`) verwenden. Seiten sind deshalb
-  vertrauenswürdiger Anwendungscode, kein fremder Inhalt.
-- CSRF-Schutz: standardmäßig aktiv; `request.csrf: false` schaltet die zentrale
-  Prüfung ausdrücklich aus. Sie gilt für `POST`, `PUT`, `PATCH` und `DELETE`;
-  `GET`, `HEAD` und `OPTIONS` sind ausgenommen. Formulare geben den
-  sessiongebundenen Token mit
-  `web.CSRFField()` aus, AJAX nutzt den Header `X-CSRF-Token`. Fehlende oder
-  ungültige Tokens werden vor der Seitenausführung mit `403` abgelehnt;
-  Tokens aus Query-Parametern werden nicht akzeptiert.
-- Upload-Absicherung und Session-Cookies sind vorhanden; Authentifizierung und
-  eine weitergehende Begrenzung des Dateizugriffs sind nicht Bestandteil der
-  aktuellen Ausbaustufe.
-- **SSRF-Schutz:** standardmäßig aktiv (`security.ssrf.enabled`, Standard
-  `true`). Ausnahmen sind ausschließlich exakte IP-Adress-Port-Paare in
-  `security.ssrf.allow` (`IP:PORT`, `[IPv6]:PORT`; Port 1–65535). Hostnamen,
-  Wildcards, Netzbereiche, Zonen-IDs und ungültige Einträge werden bei der
-  Konfigurationsprüfung abgelehnt.
-  - Geprüft werden alle von `net` ausgehenden Zugriffe, insbesondere
-    `net.Get`, `net.Post`, `net.Status`/HEAD, `net.PostFile`,
-    `net.Download`, `net.PostForm`, `net.Available`, `net.Connect`,
-    `net.Ping`, `net.PublicIP`, `net.WakeOnLan` sowie die DNS-Funktionen.
-  - IPv4-, IPv6- und IPv4-gemappte IPv6-Adressen werden geprüft. DNS-Namen
-    werden aufgelöst und alle zurückgegebenen IP-Adressen validiert; die
-    Verbindung verwendet ausschließlich die geprüfte numerische IP-Adresse.
-    Das verhindert DNS-Rebinding. HTTP-Weiterleitungen werden vollständig neu
-    aufgelöst, geprüft und gegen die Allowlist abgeglichen.
-  - Beim Start wird jeder Allowlist-Eintrag syntaktisch validiert und mit
-    kurzem TCP-Timeout auf Erreichbarkeit geprüft; das Ergebnis wird als
-    `AVAILABLE`/`UNAVAILABLE` protokolliert. Nicht erreichbare Ziele
-    verhindern den Start nicht und sind keine dauerhafte Freigabe.
-  - Unbehandelte Netzwerkfehler liefern passende HTTP-Statuscodes:
-    `403` bei SSRF-Blockierung, `502` bei Verbindungs-/Netzwerkfehler und
-    `504` bei Zeitüberschreitung. Prozess und andere Requests bleiben
-    unbeeinträchtigt. Protokolle enthalten keine Zugangsdaten, Auth-Header
-    oder vertraulichen URL-Daten.
-  - Die Richtlinie gehört zu VBXW und wird je Ausführungskontext (Instanz)
-    bereitgestellt; VBX-Core-`net`, VBXC, VBXR und VBXD bleiben ohne
-    VBXW-Kontext unverändert.
-- **Begrenzung ausgehender HTTP-Antworten:** VBXW begrenzt die tatsächlich
-  empfangenen Antwortdaten unabhängig von `Content-Length`, auch bei Chunked
-  Transfer Encoding und nach Dekomprimierung (etwa gzip). Die Einstellungen
-  liegen in `security.net.max_response_size` (Standard `10mb`) und
-  `security.net.max_download_size` (Standard `10mb`). Werte sind positive
-  Byte-Werte oder Angaben mit `b`, `kb`, `mb`, `gb` (Groß-/Kleinschreibung
-  unkritisch; ungültige oder negative Werte werden bei der
-  Konfigurationsprüfung abgelehnt).
-  - `max_response_size` gilt für alle in den Speicher gelesenen Antworten,
-    insbesondere `net.Get`, `net.Post`, `net.PostFile` (Antwort, nicht der
-    Upload), `net.PostForm` und `net.PublicIP`; bei `net.Download` für
-    Fehlerantworten, die nicht in die Datei geschrieben werden.
-  - `net.Download` schreibt die erfolgreiche Antwort direkt in die Zieldatei
-    und begrenzt sie separat durch `security.net.max_download_size`, nicht
-    durch `max_response_size`. Bei Überschreitung wird der Empfang abgebrochen,
-    die Verbindung geschlossen und die unvollständige Zieldatei entfernt.
-  - `net.PostFile` begrenzt nicht die hochgeladene Datei, sondern weiterhin
-    die Antwort des Zielservers über `max_response_size`.
-  - Bei Überschreitung wird der Empfang abgebrochen, die Verbindung
-    geschlossen und ein eindeutiger Fehlerwert (mit Hinweis auf
-    `security.net.max_response_size` bzw. `security.net.max_download_size`)
-    zurückgegeben. Der Prozess bleibt aktiv, parallele Anfragen werden nicht
-    beeinträchtigt.
-  - Die Begrenzung ist VBXW-spezifisch und wird über den jeweiligen
-    Ausführungskontext bereitgestellt. Die gemeinsame `net`-Implementierung
-    in VBX-Core bleibt ohne VBXW-Kontext unbegrenzt; VBXC, VBXR, VBXD und
-    `cmd/vbxweb` bleiben unverändert.
-- Passwörter werden mit dem optionalen Modul `password` als Argon2id-Hashes
-  gespeichert (individuelles Salt, Standard 64 MiB/3/4, PHC-Format).
-  `password.Verify` prüft zeitkonstant, `password.NeedsRehash` erkennt
-  veraltete Parameter. Passwörter und Hashes gehören nicht in Logs, HTML,
-  URLs oder Fehlermeldungen. Eine Login-Funktion ist nicht implementiert.
+VBXW kann als FastCGI-Responder hinter Apache oder nginx betrieben werden.
+Der Webserver liefert statische Dateien selbst aus und leitet `.html`- und
+`.htm`-Anfragen an VBXW weiter. Der FastCGI-Betrieb ist ein zusätzlicher
+Modus; Konfiguration, Seitenverarbeitung und Sicherheitsrichtlinien bleiben
+gleich.
 
-### 7.1 Vertrauliche Werte (`Secure Dim`)
+```bash
+vbxw -config /etc/vbxw/config.json -mode fastcgi
+vbxw-fcgi -config /etc/vbxw/config.json
+```
 
-`Secure Dim` kennzeichnet Variablen, deren Werte nicht an Browser,
-Protokolle oder Fehlermeldungen gelangen dürfen. Die Kennzeichnung ist eine
-VBXW-Funktion; die gemeinsame VBX-Sprache, der Parser, der Compiler und die VM
-bleiben unverändert. In VBXC, VBXD und anderen Einbettungen gibt es `Secure`
-nicht.
+- Der FastCGI-Endpunkt ist ein Unix-Socket (`unix`), ein Loopback-TCP-Endpunkt
+  (`tcp`) oder ein von `stdin` übernommener Listener (`inherit`).
+- Öffentliche TCP-Adressen, ungültige Socket-Rechte und nicht-lokale Bindungen
+  werden bei der Konfigurationsprüfung abgelehnt.
+- HTTPS gilt im FastCGI-Betrieb nur dann als gesichert, wenn der vorgeschaltete
+  Webserver den FastCGI-Parameter exakt auf `HTTPS=on`, `HTTPS=ON` oder
+  `HTTPS=1` setzt. Client-Header wie `X-Forwarded-Proto` oder `REQUEST_SCHEME`
+  werden dafür nicht verwendet.
+- Beim Beenden werden keine neuen Verbindungen mehr angenommen, laufende
+  Anfragen dürfen bis `shutdown.timeout` abschließen, und selbst angelegte
+  Unix-Sockets werden entfernt.
+- Sessions sind prozesslokal: Mehrere VBXW-Prozesse teilen keine Sessions.
+  Zulässig ist ein Prozess oder ein Betrieb mit klebenden Verbindungen je
+  Prozess.
+
+Vollständige Parameterzuordnung, Endpunktschutz, Shutdown-Regeln und fertige
+Apache-/nginx-Beispiele stehen in [`VBXW-FastCGI.md`](VBXW-FastCGI.md) und
+unter [`../beispiele/vbxw-fastcgi/`](../beispiele/vbxw-fastcgi/README.md).
+
+## 8. Fehlerseiten
+
+VBXW liefert statische HTML-Fehlerseiten für die Statuscodes `400`, `401`,
+`403`, `404`, `405`, `413`, `429`, `500`, `502`, `503` und `504`. Für einen
+HTTP-Fehler sucht es die passende Datei `<status>.html` in dieser Reihenfolge:
+
+1. websitebezogenes `errors/`-Verzeichnis: bei einem `www/`-Dokumenten-
+   verzeichnis das Geschwisterverzeichnis auf derselben Ebene wie `www`,
+   ansonsten `<root>/errors`. Im Instanzlayout mit `config.json` ist das
+   `errors/` neben der Konfiguration.
+2. globales `errors/`-Verzeichnis neben der ausführbaren Datei, z. B.
+   `C:\Program Files\vbx\errors` bei `C:\Program Files\vbx\vbxw.exe`.
+
+Verhalten:
+
+- Beim Start legt VBXW das globale `errors/`-Verzeichnis an, falls es fehlt,
+  und entpackt jede fehlende Standardseite einzeln aus der ausführbaren Datei
+  dort hinein. Bereits vorhandene Dateien werden niemals überschrieben;
+  eigene Anpassungen bleiben erhalten. Wird eine Standardseite gelöscht, wird
+  sie beim nächsten Start wiederhergestellt.
+- Websitebezogene `errors/`-Verzeichnisse werden weder automatisch angelegt
+  noch mit Standardseiten befüllt.
+- Die erste vorhandene und lesbare Fehlerseite wird ausgeliefert, und zwar als
+  statisches HTML mit `Content-Type: text/html; charset=utf-8`,
+  `X-Content-Type-Options: nosniff` und dem ursprünglichen HTTP-Status. Die
+  Datei wird nicht als VBX-Seite übersetzt oder ausgeführt.
+- Ist keine Fehlerseite verfügbar, wird der ursprüngliche HTTP-Status ohne
+  HTML-Inhalt zurückgegeben; einen Rückfall auf eingebettete oder intern
+  erzeugte HTML-Seiten gibt es zur Laufzeit nicht.
+- Ein `errors/`-Verzeichnis ist nicht direkt über HTTP erreichbar; solche
+  Pfade werden weder ausgeliefert noch als Seite ausgeführt. Nicht lesbare
+  oder außerhalb liegende Dateien (auch Symlinks) werden übersprungen.
+- Ein Fehler in einem VBX-Block führt zu `500`; Einzelheiten mit der Zeile der
+  HTML-Seite stehen im Protokoll, nicht im Antworttext.
+
+## 9. Sicherheit
+
+- **Bind-Adresse:** Standard ist `0.0.0.0`. Für rein lokalen Betrieb
+  `server.address` auf `127.0.0.1` setzen. Für Netzwerkbetrieb TLS aktivieren.
+- **Dateien:** Es werden nur Dateien aus `server.root` ausgeliefert; Dotfiles,
+  Verzeichnislisten, Pfadausbrüche und Symlinks, die das Verzeichnis verlassen,
+  sind ausgeschlossen.
+- **VBX-Code:** Seiten laufen mit den Rechten des Serverprozesses und können
+  die Standardmodule (etwa `file.*`) nutzen. Seiten sind deshalb
+  vertrauenswürdiger Anwendungscode, kein fremder Inhalt. Benutzereingaben
+  dürfen keine Datei- oder Systemzugriffe steuern.
+- **HTML-Ausgabe:** `web.Write` gibt Text unverändert aus; dynamische Inhalte
+  über `web.Html` oder `web.Render` einsetzen. `web.Render` escaped
+  kontextabhängig. Formularelemente escapen Attribute und Inhalte und lehnen
+  Ereignisattribute wie `onclick` ab.
+- **CSRF:** standardmäßig aktiv; `request.csrf: false` schaltet die zentrale
+  Prüfung ausdrücklich aus. Formulare senden den Token mit `web.CSRFField()`,
+  AJAX im Header `X-CSRF-Token`. Tokens aus Query-Parametern werden nicht
+  akzeptiert.
+- **Sessions und Anmeldung:** Session-IDs sind zufällige 128-Bit-IDs aus
+  `crypto/rand`; `web.Login` erneuert die Session-ID. Berechtigungen und
+  Passwortprüfung bleiben Aufgabe der Seite. Passwörter werden mit dem
+  optionalen Modul `password` als Argon2id-Hashes gespeichert
+  (`password.Hash`, `password.Verify`, `password.NeedsRehash`).
+- **SSRF-Schutz:** standardmäßig aktiv (`security.ssrf.enabled`). Private,
+  lokale, reservierte, link-locale und Cloud-Metadaten-Ziele sind ohne exakte
+  Freigabe blockiert. Freigaben stehen ausschließlich in `security.ssrf.allow`
+  als exakte Paare `IP:PORT` bzw. `[IPv6]:PORT` (keine Hostnamen, Wildcards,
+  Netzbereiche oder Zonen-IDs). Geprüft werden alle ausgehenden Zugriffe
+  einschließlich DNS, TCP, UDP, HTTP, Weiterleitungen und IPv4-gemappter
+  IPv6-Adressen. DNS-Antworten werden vollständig geprüft und Verbindungen an
+  die geprüfte IP gebunden. Nicht erreichbare Freigaben verhindern den Start
+  nicht.
+- **Größenlimits ausgehender Antworten:** `security.net.max_response_size`
+  begrenzt alle in den Speicher gelesenen HTTP-Antworten, `max_download_size`
+  die Zieldatei von `net.Download` (Standard jeweils `10mb`). Geprüft werden
+  die tatsächlich empfangenen Bytes, auch ohne `Content-Length`, bei
+  Chunked-Transfer und nach Dekomprimierung. Bei Überschreitung werden Empfang
+  und Verbindung abgebrochen; `net.Download` entfernt die unvollständige Datei.
+- **Fehler und Protokolle:** Fehlerantworten enthalten keine internen Details.
+  Zugriffsprotokolle enthalten nur Methode, Pfad ohne Query-String, Status,
+  Größe und Dauer. Zugangsdaten und andere Geheimnisse gehören nicht in
+  Seiten, Protokolle oder Fehlermeldungen.
+- **Vertrauliche Werte (`Secure Dim`):** kennzeichnet Variablen, deren Werte
+  nicht an Browser, Protokolle oder Fehlermeldungen gelangen dürfen. VBXW
+  prüft dies beim Übersetzen und zur Laufzeit und liefert bei einem Verstoß
+  eine neutrale `500`-Antwort. Syntax und Regeln stehen in
+  [`VBXW-Namespaces.md`](VBXW-Namespaces.md#4-secure-dim).
+
+### 9.1 Vertrauliche Werte (`Secure Dim`)
+
+`Secure Dim` ist ein Sprachmittel von VBXW und kein Namespace:
 
 ```vbx
 Secure Dim pw = web.Form("password")
 Secure Dim token
-Secure Dim pepper = "internes-geheimnis"
 token = web.Form("token")
-
-If Len(pw) = 0 Then
-    web.Write("Passwort fehlt")
-Else
-    Dim hash = password.Hash(pw)
-    web.Write(web.Html(hash))
-End If
 ```
 
-Regeln:
-
-- `Secure Dim name` und `Secure Dim name = ausdruck` sind zulässig, auch mit
+- Zulässig sind `Secure Dim name` und `Secure Dim name = ausdruck`, auch mit
   mehreren Namen. Arrays, `Const`, `Public` und eine Kombination mit anderen
   Anweisungen werden abgelehnt.
-- Jeder Wert, der aus einem geschützten Ausdruck entsteht, bleibt geschützt:
-  Zuweisungen, Verkettungen, Funktionsparameter, Rückgabewerte, Array- und
-  Map-Elemente sowie Schleifenvariablen über geschützte Werte.
-- Nur `Len`, `IsEmpty`, `password.Hash`, `password.Verify` und
-  `password.NeedsRehash` gelten als unkritische Verarbeitung. Hashes dürfen
-  ausgegeben werden, Klartextpasswörter nicht. CSRF-Tokens und Session-IDs
-  sind keine automatischen Geheimnisse und dürfen wie bisher ausgegeben
-  werden, solange sie nicht selbst als `Secure` deklariert sind.
-- Geschützte Werte dürfen nicht an `web.Write`, `web.Html`, `web.Render`,
-  `web.RenderFile`, die Formularhilfen (`web.TextBox`, `web.TextArea`,
-  `web.Input`, `web.Hidden`, `web.CheckBox`, `web.RadioButton`,
-  `web.ListBox`, `web.ComboBox`, `web.Button`, `web.Label`), `web.Redirect`,
-  `web.SetHeader`, `web.SetCookie`, `Print`/`Println`, `debug.Assert` oder
-  `debug.AssertEquals` übergeben werden. Solche direkten Ausgaben lehnt
-  bereits die Übersetzung mit einer Zeilenangabe ab.
-- Die statische Prüfung ist eine Absicherung, keine Garantie. Dynamische
-  Pfade wie `web.TextBox("password")` ohne Wert oder indirekte
-  Datenbank-/Dateizugriffe kann sie nicht sehen. Deshalb prüft VBXW zur
-  Laufzeit zusätzlich die tatsächliche Ausgabe.
-- Laufzeitprüfung: Die Antwort wird vollständig gepuffert. Enthält Body,
-  Header, Cookie oder Redirect-Ziel einen geschützten Wert, wird die gesamte
-  Antwort verworfen, ein Sicherheitsereignis ohne den Wert protokolliert und
-  neutral `500` ausgeliefert. `Print`-Ausgaben werden vor der Weitergabe an
-  Konsole bzw. Debug-Log geprüft und bei einem Treffer blockiert;
-  Fehlerprotokolle werden redigiert. Das Zugriffsprotokoll maskiert
-  vertrauliche Query-Parameter (`password`, `token`, `secret`, `apikey` usw.).
-- Geschützte Werte gelten nur für die aktuelle Anfrage. Jede Anfrage besitzt
-  einen eigenen Speicher; parallele oder aufeinanderfolgende Anfragen sehen
-  keine fremden Geheimnisse.
-- Erkannt werden mindestens der Rohwert, HTML-escaped, URL-kodiert sowie
-  JSON-/JavaScript-escaped. Beliebige weitere Transformationen (etwa
-  Verschlüsselung oder eigene Kodierungen) sind nicht abgedeckt.
-- Kurze Werte (unter acht Zeichen) werden nur als eigenständiger Wert erkannt,
-  nicht als Teilstring, um Fehlalarme zu vermeiden.
-- Passwortfelder sollen mit `type="password"` und `POST` arbeiten und nicht
-  über Query-Strings übertragen werden. Die vorhandenen Formularhelfer
-  übernehmen wie bisher einen gesendeten Wert in den HTML-Quelltext, wenn kein
-  expliziter Wert angegeben ist. Die `Secure`-Kennzeichnung ändert das
-  Verhalten normaler, ungeschützter Formulare nicht; ein geschützter Wert, der
-  auf diesem Weg erneut ausgegeben würde, wird von der Laufzeitprüfung
-  blockiert.
+- Geschützte Werte dürfen nicht an Ausgabefunktionen wie `web.Write`,
+  `web.Html`, `web.Render`, `web.Redirect`, `web.SetHeader`, `web.SetCookie`,
+  die Formularhilfen, `Print`/`Println` oder `debug.Assert*` übergeben werden.
+- Laufzeitprüfung: Die Antwort wird gepuffert. Enthält Body, Header, Cookie
+  oder Redirect-Ziel einen geschützten Wert, wird die Antwort verworfen, ein
+  Sicherheitsereignis ohne den Wert protokolliert und neutral `500`
+  ausgeliefert.
+- Geschützte Werte gelten nur für die aktuelle Anfrage; parallele oder
+  aufeinanderfolgende Anfragen sehen keine fremden Geheimnisse. Erkannt
+  werden unter anderem Rohwert, HTML-escaped, URL-kodiert sowie
+  JSON-/JavaScript-escaped; weitere Transformationen sind nicht abgedeckt.
+- Details und Beispiele stehen in [`VBXW-Namespaces.md`](VBXW-Namespaces.md).
 
-## 8. Tests
+## 10. Betrieb und Grenzen
 
-- `vbxw`: Routing, Methoden, `HEAD`/`OPTIONS`, `405` mit `Allow`,
-  Pfadparameter, kodierte Schrägstriche, statische Dateien, Dotfiles,
-  Pfadausbruch, Symlink-Ausbruch, Start/Shutdown, TLS, Panikschutz,
-  Konfigurationsprüfung.
-- `vbxw/fastcgi`: Listener für Unix-Socket, TCP nur an Loopback, `inherit`,
-  Verweigerung unsicherer Socket-Rechte und fremder Dateien, Entfernen
-  verwaister Sockets, Fehler bei belegten Adressen; FastCGI-Transport mit
-  HTTPS-Vertrauensregel (inkl. wirkungsloser Client-Header), vollständiger
-  Parameterzuordnung, `REQUEST_URI`-Vorrang und Fallback, Body-Limit `413`,
-  ungültigen Requests mit weiter nutzbarem Server, Multipart, Status/Header/
-  Cookies, `HEAD`, Folgeanfragen, parallelen Verbindungen, Multiplexing und
-  kontrolliertem Shutdown (offene Keep-Alive-Verbindungen, `503` auf neuen
-  Anfragen, vollständige aktive Antworten, Fristablauf mit
-  `DeadlineExceeded`).
-- `vbxw/ssrf`: Allowlist-Parser (IPv4/IPv6, Portbereich, Ablehnung von
-  Hostnamen/Wildcards/Netzbereichen/Zonen-IDs), geschützte IPv4-/IPv6- und
-  IPv4-gemappte Bereiche, DNS-Auflösung mit Prüfung aller IPs und Pinning,
-  HTTP-Transport ohne Proxy, Redirect-Neuprüfung, Startprüfung samt
-  Protokollierung, Fehler- und Statuscode-Mapping, Protokoll ohne sensible
-  Request-Daten.
-- `vbxw/configfile`: Standardwerte, Standardports 80/443, ausdrücklicher
-  Port, relative Pfade zur Konfigurationsdatei, unbekannte Felder, weitere
-  Daten nach dem JSON, ungültige Adresse/Port/Dauer/Log-Stufe/Body-Limit,
-  fehlendes Dokumentenverzeichnis sowie unvollständige und fehlerhafte
-  TLS-Angaben; FastCGI-Standards, Socket-Rechte, Loopback-Prüfung, relative
-  Socket-Pfade und Konfigurationsprüfung; Logdatei und Rotationsregeln
-  (`size`/`daily`, `max_file_size`, `max_files`, Pflichtangaben und
-  Verzeichnisablehnung); zusätzlich Containerbetrieb:
-  Erkennung über `VBXW_CONTAINER=1`, Standardwerte, Umgebungsvariablen,
-  TLS-Pflichtangaben, Log-Ziel, FastCGI-Umgebungsvariablen und die internen
-  Listener.
-- `cmd/vbxw`: Optionen und Befehle in beliebiger Reihenfolge, `-config` in
-  beiden Schreibweisen, `-mode standalone|fastcgi`, Hilfe, Version und
-  Fehlerfälle; zusätzlich Container-Konfigurationsquelle, Protokollziel,
-  Health-Endpunkt sowie gemeinsamer Start und geordnetes Beenden mehrerer
-  Listener.
-- `cmd/internal/vbxwapp`: FastCGI-Listener, Middleware-Kette mit `Recover` und
-  maskierendem Zugriffsprotokoll sowie Ende-zu-Ende-Start über einen
-  Unix-Socket inklusive Shutdown und Socket-Aufräumen. `cmd/vbxw-fcgi` wird
-  mitgebaut und nutzt dieselbe Startlogik; für das eigenständige
-  Kommandozeilenprogramm existiert derzeit keine eigene Testdatei.
-- `vbxw/logging`: Logdatei mit Größen- und Tagesrotation, Archivnamen und
-  -zähler, Aufbewahrungsgrenze `max_files`, Überspringen leerer Dateien,
-  Verzeichnisanlage, Validierung der Rotationsangaben und Schließen ohne
-  laufende Hintergrundarbeit.
-- `vbxw/service`: Windows-Dienst und -Handler, systemd-Unit, launchd-Daemon
-  und Ereignisprotokoll sind plattformspezifisch übersetzt und geprüft. Die
-  idempotente Registrierung der Ereignisquelle mit `EventCreate.exe` als
-  Nachrichtendatei verhindert nicht auflösbare Ereignisbeschreibungen (bei
-  fehlender Registrierung zeigte Windows für ID 1 „Unzulässige Funktion.“).
-- `vbxw/vbxhtml`: Ausführung eingebetteter Blöcke, gemeinsame Variablen,
-  frische Seitenvariablen je Anfrage, Zeilenenden, Anfrage-/Formulardaten,
-  Status, Header, Cookies, Redirect, Kompilier- und Laufzeitfehler,
-  Zeilenzuordnung, `#use`, abgelehntes `api`-Modul, statische Dateien,
-  `index.html`, `404`/`405`, `HEAD` mit `Content-Length`, leere Seite,
-  Neuladen nach Dateiänderung, Body-Limit, Includes/Partials,
-  Formularelemente mit Validierung, CSRF-Schutz mit Session-Bindung,
-  Query-Ablehnung, deaktiviertem Modus sowie Fragmente und Ereignisdaten;
-  parallele Ausführung (langsamer `net.Get` blockiert andere Anfragen nicht,
-  Seitenzustand-Isolation, `max_concurrent`-Limit);
-  `Secure Dim`-Syntax, Datenflussanalyse, Ausgabesenken, Laufzeitprüfung von
-  Body/Headern/Cookies/Redirects, kodierte Formen, kurze Werte,
-  Anfrage-Isolation und Regressionen ohne Kennzeichnung; SSRF-Schutz
-  (Standardblockade lokaler Ziele, exakte Allowlist, Redirect-Prüfung,
-  Verbindungsfehler `502`, Statusmeldungen und Fehler-Statuszuordnung);
-  Begrenzung ausgehender HTTP-Antworten (exakte Grenze, Überschreitung ohne
-  Retry, Chunked ohne `Content-Length`, gzip nach Dekomprimierung, separate
-  Downloadgrenze mit Entfernung unvollständiger Dateien, Uploadgrenze bei
-  `PostFile`, parallele Anfragen unbeeinträchtigt, Schließen der Verbindung).
-- `vbxw/netlimit`: Parser und Validierung der Größenangaben (`b`/`kb`/`mb`/`gb`,
-  Groß-/Kleinschreibung unkritisch, Byte-Werte, Ablehnung negativer,
-  ungültiger und zu großer Werte) sowie Standardwerte `10mb`.
-- `vbxw/web`: Kontext je Anfrage, Formularelemente, Escaping, Auswahllisten,
-  Mehrfachwerte, Validierungsregeln, CSRF-Token und -Methoden sowie Ereignis-
-  und AJAX-Erkennung.
-- `vbxw/namespaces/web`: Registrierung und Verhalten der `web.*`-Builtins mit
-  und ohne Webserver-Kontext, Formularbindung, Validierung und Ereignisse.
-- `stdlib`: Die allgemeine Standardbibliothek enthält keine `web.*`-Builtins;
-  ein eigener Test sichert diese Trennung ab. Zusätzlich: Argon2id
-  hashen/verifizieren, individuelles Salt, Parameter auslesen, `NeedsRehash`,
-  ungültige Eingaben und keine Passwortausgabe in Logs; ohne VBXW-Kontext
-  bleibt `net.Get` unbegrenzt (auch mit reiner `NetPolicy` ohne Größenlimit).
+- **Plattformen:** Gebaut werden Windows und Linux (amd64); die VBX-Ausführung
+  ist auf `amd64` beschränkt. Das Dockerfile baut ausschließlich für
+  `linux/amd64`.
+- **Dienste:** Windows nutzt den Service Control Manager und das
+  Ereignisprotokoll, Linux systemd-Unit bzw. Socket-Aktivierung. Docker läuft
+  als Vordergrundprozess ohne Dienstmanager. Eine launchd-Integration ist im
+  Dienstpaket vorbereitet, der vollständige Build für macOS wird derzeit aber
+  nicht unterstützt.
+- **Signale und Shutdown:** `SIGINT` und `SIGTERM` bzw. der Windows-Dienst-Stopp
+  lösen das geordnete Beenden aus. Neue Verbindungen werden abgelehnt,
+  laufende Anfragen dürfen bis `shutdown.timeout` abschließen; danach werden
+  verbliebene Verbindungen geschlossen.
+- **Sessions:** nur im Arbeitsspeicher eines Prozesses; keine gemeinsame
+  Ablage über mehrere Prozesse oder Container hinweg.
+- **FastCGI:** Der Endpunkt hat keine eigene Authentifizierung und keine
+  Transportverschlüsselung. Er ist lokal zu halten (Unix-Socket mit passenden
+  Rechten oder Loopback-TCP); TLS endet am vorgeschalteten Webserver.
+- **Erweiterbarkeit:** Über das Go-Paket `vbxw` stehen Router und Middleware
+  für eigene Handler bereit; die Konfiguration und die Beispiele decken den
+  normalen Betrieb als Webserver und FastCGI-Responder ab.
 
-## 9. Stand der Entwicklungsphasen
+## 11. Weiterführende Dokumentation
 
-| Phase | Inhalt | Stand |
-|---|---|---|
-| 1 | HTTP/HTTPS, Start/Shutdown, Request/Response, Routing, GET/POST, statische Dateien, Fehlerbehandlung | umgesetzt |
-| 2 | VBX-Runtime, `<vbx>`-Erkennung, Trennung von HTML und Code, Ausführung, Request-Daten, Kontext je Anfrage, Fehlerbehandlung | umgesetzt |
-| 3 | HTML und Templates, Layouts und Komponenten | umgesetzt (`vbx:include`, Partials, `web.Render`/`web.RenderFile`) |
-| 4 | Formulare und Eingaben, Komponenten, Validierung | umgesetzt (`web.Form*`, Formularelemente, `web.Validate`/`web.ValidateAll`) |
-| 5 | Sessions und Ereignisse, AJAX, Teilaktualisierung | umgesetzt (Sessions, `web.Event`/`IsEvent`, benannte Fragmente) |
-| 6 | Sicherheit: Authentifizierung, CSRF/XSS, TLS, Uploads | teilweise umgesetzt (CSRF-Token, Upload-Absicherung, Session-Cookie mit Secure/SameSite, `Secure Dim` mit statischer und Laufzeitprüfung, SSRF-Schutz mit Allowlist und DNS-/Redirect-Prüfung; Authentifizierung und weitergehende Dateizugriffsbegrenzung offen) |
-| 7 | JSON-Endpunkte, Datenbank, Middleware, Uploads, mehrere Anwendungen, Caching | offen |
-| 8 | Betrieb auf Windows, Linux, macOS und Docker, Deployment | teilweise (Windows-/Linux-Dienst, Docker-Image und Compose umgesetzt; Laufzeittest auf Docker und macOS-Build fehlen, JIT nur amd64) |
-| FastCGI | Zusätzlicher Betriebsmodus hinter Apache/nginx mit gemeinsamem Core | umgesetzt (Konzept 5a, Listener/Config/CLI, Shutdown, Tests, Doku, Beispiele; reale Apache-/nginx-Praxis unter Windows geprüft, Linux-Unix-Socket/TLS und Docker-Praxis offen) |
-
-## 10. Offene Punkte
-
-- `darwin`-Implementierungen in `stdlib` und JIT-Unterstützung über amd64 hinaus für den Betrieb unter macOS; dadurch ist die launchd-Integration derzeit nicht im vollständigen `cmd/vbxw` nutzbar.
-- JSON-Endpunkte und eigene APIs (Phase 7): keine Middleware/JSON-Backend implementiert.
-- Datenbankanbindung (Phase 7): nicht implementiert.
-- Middleware (Phase 7): nicht implementiert.
-- Mehrere Anwendungen und Websites (Phase 7): nicht implementiert.
-- Caching (Phase 7): nur leichter Cache im `Site.cache map`, keine erweiterte Middleware.
-- Erweiterte Komponenten und Datenbindung (Phase 7): nicht implementiert.
-- Deployment-Dokumentation für Produktionsbetrieb (Phase 8): Container- und Dienstbefehle vorhanden, aber keine vollständige Deployment-Anleitung (Benutzer, Rechte, Firewall, Zertifikatserneuerung).
-- Docker-Image und `compose.yaml` sind vorhanden, wurden aber noch nicht auf einer Docker-Installation gebaut und betrieben. Offen sind der praktische Nachweis von JIT unter dem Standard-Sicherheitsprofil, Healthcheck, TLS über Compose, Persistenz und SIGTERM-Shutdown.
-- FastCGI: Die automatisierten Tests verwenden Go-FastCGI-Transporttests und einen Unix-Socket-Ende-zu-Ende-Test. Zusätzlich wurde die Einbindung in reales nginx 1.28.3 und Apache 2.4.72 am 2026-12-22 unter Windows über Loopback-TCP praktisch geprüft (Beispiele in `beispiele/vbxw-fastcgi/`); Linux mit Unix-Socket/TLS, ein automatisierter Integrationstest und ein Docker-Betrieb mit getrenntem Socket-Volume stehen aus. `vbxw install` richtet ohne `-mode` den Standalone-Betrieb ein; FastCGI-Dienste werden mit `vbxw install -mode fastcgi` oder einer eigenen Dienstdefinition (`vbxw -config <datei> -mode fastcgi`) registriert. Sessions sind prozesslokal; ein Mehrprozessbetrieb mit gemeinsamem Session-Store ist nicht umgesetzt. Ein öffentlicher FastCGI-Endpunkt bleibt ausgeschlossen.
-- TLS: Zertifikatsdateien werden beim Start geprüft und geladen; automatische Erneuerung, HSTS und erweitert
+- [`../README.md`](../README.md) – Einstieg, Bauen und Testen
+- [`../md/web.md`](../md/web.md) – alle `web.*`-Funktionen
+- [`VBXW-Namespaces.md`](VBXW-Namespaces.md) – freigegebene Namespaces,
+  `net`, `json`, `Secure Dim`
+- [`VBXW-FastCGI.md`](VBXW-FastCGI.md) – FastCGI-Betrieb und Beispiele
+- [`../Namespace Übersicht VBXW.md`](../Namespace%20%C3%9Cbersicht%20VBXW.md)
+  – Namespace-Übersicht
+- [`../beispiele/vbxw-demo/README.md`](../beispiele/vbxw-demo/README.md) –
+  vollständige Demo
+- [`../beispiele/vbxw-fastcgi/README.md`](../beispiele/vbxw-fastcgi/README.md)
+  – fertige Apache-/nginx-Konfigurationen und Docker-Compose-Beispiel

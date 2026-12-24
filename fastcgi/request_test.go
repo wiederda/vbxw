@@ -419,8 +419,8 @@ func TestFastCGIBodyLimitAndFollowup(t *testing.T) {
 	params["CONTENT_LENGTH"] = strconv.Itoa(len(tooLarge))
 	result := sendRequest(t, client, 1, true, params, []byte(tooLarge))
 	stdout := result.stdout.String()
-	if !strings.Contains(stdout, "Status: 413") || !strings.Contains(stdout, "Anfragetext") {
-		t.Fatalf("Antwort = %q, erwartet 413", stdout)
+	if !strings.Contains(stdout, "Status: 413") || !strings.Contains(stdout, "Content-Type: text/html; charset=utf-8") || !strings.Contains(stdout, "<!DOCTYPE html>") || !strings.Contains(stdout, "Anfrage") {
+		t.Fatalf("Antwort = %q, erwartet 413 mit HTML-Fehlerseite", stdout)
 	}
 
 	small := "gut"

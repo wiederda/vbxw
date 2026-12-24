@@ -11,7 +11,9 @@ Grundlagen und Produktionskonfiguration:
 
 - [`docs/VBXW-FastCGI.md`](../../docs/VBXW-FastCGI.md) – Sicherheits- und
   Betriebskonzept, Unix-Sockets, TLS, systemd, Windows-Dienst, Docker
-- [`docs/VBXW.md`](../../docs/VBXW.md) – Abschnitt 4.7 FastCGI-Betrieb
+- [`docs/VBXW.md`](../../docs/VBXW.md) - Abschnitt 7 FastCGI-Betrieb
+- [`docs/VBXW-Docker.md`](../../docs/VBXW-Docker.md) - Containerbetrieb und
+  `VBXW_*`-Umgebungsvariablen
 - [`beispiele/vbxw-demo`](../vbxw-demo) – vollständige Demo mit Sessions,
   Fragmenten und Kontaktformular
 

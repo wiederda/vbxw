@@ -9,7 +9,6 @@ data
 deploy
 logs
 secrets
-www
 *.md
 Dockerfile
 compose.yaml

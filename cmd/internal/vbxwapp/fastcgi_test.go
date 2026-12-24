@@ -63,12 +63,13 @@ func TestFastCGIListenerRejectsInvalidNetwork(t *testing.T) {
 }
 
 func TestFastCGIHandlerRecoversAndLogs(t *testing.T) {
-	var logs bytes.Buffer
+	var logs, access bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	accessLogger := slog.New(slog.NewTextHandler(&access, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	panicHandler := FastCGIHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("Testpanik")
-	}), logger)
+	}), logger, accessLogger)
 	recorder := httptest.NewRecorder()
 	panicHandler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/kaputt", nil))
 	if recorder.Code != http.StatusInternalServerError {
@@ -77,20 +78,36 @@ func TestFastCGIHandlerRecoversAndLogs(t *testing.T) {
 	if !strings.Contains(logs.String(), "Panik im Handler") {
 		t.Errorf("Panik wurde nicht protokolliert: %q", logs.String())
 	}
+	if strings.Contains(logs.String(), "msg=Anfrage") {
+		t.Errorf("Access-Zeile im allgemeinen Log: %q", logs.String())
+	}
+	if !strings.Contains(access.String(), "path=/kaputt") || !strings.Contains(access.String(), "status=500") {
+		t.Errorf("Panik-Anfrage fehlt im Access-Log: %q", access.String())
+	}
+	if strings.Contains(access.String(), "Panik") {
+		t.Errorf("Panik landete im Access-Log: %q", access.String())
+	}
 
 	logs.Reset()
+	access.Reset()
 	okHandler := FastCGIHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok")
-	}), logger)
+	}), logger, accessLogger)
 	recorder = httptest.NewRecorder()
 	okHandler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/seite?token=geheim", nil))
 	if recorder.Code != http.StatusOK || recorder.Body.String() != "ok" {
 		t.Fatalf("Antwort = %d %q", recorder.Code, recorder.Body.String())
 	}
-	logged := logs.String()
-	if !strings.Contains(logged, "Anfrage") || !strings.Contains(logged, "token=***") ||
-		strings.Contains(logged, "geheim") {
-		t.Errorf("Zugriffsprotokoll fehlt oder maskiert nicht: %q", logged)
+	if logs.Len() != 0 {
+		t.Errorf("betriebsfremde Ausgabe im allgemeinen Log: %q", logs.String())
+	}
+	logged := access.String()
+	if !strings.Contains(logged, "msg=Anfrage") || !strings.Contains(logged, "path=/seite") ||
+		!strings.Contains(logged, "status=200") || !strings.Contains(logged, "bytes=2") {
+		t.Errorf("Zugriffsprotokoll unvollständig: %q", logged)
+	}
+	if strings.Contains(logged, "geheim") || strings.Contains(logged, "?token") {
+		t.Errorf("Zugriffsprotokoll enthält Query-Daten: %q", logged)
 	}
 }
 
@@ -164,6 +181,7 @@ func TestRunFastCGIUnixSocket(t *testing.T) {
 	cfg.FastCGI.Network = "unix"
 	cfg.FastCGI.Address = filepath.Join(dir, "s.sock")
 	cfg.FastCGI.SocketMode = "0600"
+	cfg.Logging.Directory = t.TempDir()
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -209,7 +227,24 @@ func TestRunFastCGIUnixSocket(t *testing.T) {
 		t.Errorf("Unix-Socket wurde nicht entfernt: %v", err)
 	}
 	logged := logs.String()
-	if !strings.Contains(logged, "FastCGI gestartet") || !strings.Contains(logged, "Anfrage") {
-		t.Errorf("Protokoll unvollständig: %q", logged)
+	if !strings.Contains(logged, "FastCGI gestartet") {
+		t.Errorf("Protokoll fehlt: %q", logged)
+	}
+	if strings.Contains(logged, "msg=Anfrage") {
+		t.Errorf("Access-Zeile im allgemeinen Log: %q", logged)
+	}
+	accessData, err := os.ReadFile(cfg.AccessLogPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	accessText := string(accessData)
+	if !strings.Contains(accessText, "msg=Anfrage") ||
+		!strings.Contains(accessText, "method=GET") ||
+		!strings.Contains(accessText, "path=/index.html") ||
+		!strings.Contains(accessText, "status=200") {
+		t.Errorf("Access-Log unvollständig: %q", accessText)
+	}
+	if strings.Contains(accessText, "FastCGI gestartet") {
+		t.Errorf("Betriebsmeldung im Access-Log: %q", accessText)
 	}
 }
